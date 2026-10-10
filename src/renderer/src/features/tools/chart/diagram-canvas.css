@@ -5,6 +5,8 @@
 .diagram-canvas-toolbar { flex-wrap: wrap; flex-shrink: 0; padding: 7px 12px; border-bottom: 1px solid var(--mac-separator); background: var(--mac-surface); }
 .diagram-zoom-controls { margin-inline-start: auto; }
 .diagram-zoom-controls select { width: 90px; }
+.diagram-snap { display: flex; align-items: center; gap: 5px; font-size: 11px; padding: 6px; }
+.diagram-selection-tools { display: flex; flex-direction: column; gap: 8px; }
 .diagram-workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: 132px minmax(0, 1fr) 220px; overflow: auto; }
 .diagram-palette, .diagram-properties { min-width: 0; min-height: 0; overflow: auto; padding: 12px; background: var(--mac-surface); }
 .diagram-palette { border-inline-end: 1px solid var(--mac-separator); }
@@ -24,6 +26,8 @@
 .mode-connect .diagram-node, .diagram-port { cursor: crosshair; }
 .mode-pan { cursor: grab; }
 .mode-pan:active { cursor: grabbing; }
+.mode-pan .diagram-node, .mode-pan .diagram-connection { cursor: inherit; }
+.diagram-marquee { fill: var(--mac-accent-soft); stroke: var(--mac-accent); stroke-width: 1.5; }
 .diagram-connection { color: var(--mac-label-secondary); cursor: pointer; }
 .diagram-connection.is-selected, .diagram-connection:focus-visible { color: var(--mac-accent); outline: none; }
 .diagram-edge-label { paint-order: stroke; stroke: var(--mac-bg); stroke-width: 5px; stroke-linejoin: round; fill: var(--mac-label); }
@@ -40,6 +44,9 @@
 .diagram-properties input[type='color'] { height: 34px; padding: 2px; border: 1px solid var(--mac-separator); border-radius: 6px; background: transparent; }
 .diagram-export { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--mac-separator); }
 .diagram-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--mac-separator); font-size: 11px; color: var(--mac-label-secondary); flex-shrink: 0; }
+.diagram-shortcuts { position: relative; }
+.diagram-shortcuts summary { cursor: pointer; color: var(--mac-accent); }
+.diagram-shortcuts > div { position: absolute; bottom: 24px; inset-inline-end: 0; width: min(320px, 65vw); padding: 12px; border: 1px solid var(--mac-separator); border-radius: 8px; background: var(--mac-surface); color: var(--mac-label); box-shadow: 0 4px 16px #0002; z-index: 2; line-height: 1.7; }
 .diagram-error { padding: 10px 14px; background: var(--mac-surface); color: var(--mac-danger); font-size: 12px; flex-shrink: 0; }
 @container (max-width: 900px) {
   .diagram-workspace { grid-template-columns: 100px minmax(0, 1fr); grid-template-rows: minmax(160px, 1fr) 168px; }
@@ -60,7 +67,7 @@
   .diagram-footer > span:first-child { display: none; }
 }
 @media (forced-colors: active) {
-  .diagram-selection, .diagram-resize, .diagram-port, .diagram-pending-connection { stroke: Highlight; }
+  .diagram-selection, .diagram-resize, .diagram-port, .diagram-pending-connection, .diagram-marquee { stroke: Highlight; }
   .diagram-node > :first-child { fill: Canvas; stroke: CanvasText; }
   .diagram-node text { fill: CanvasText; }
 }
