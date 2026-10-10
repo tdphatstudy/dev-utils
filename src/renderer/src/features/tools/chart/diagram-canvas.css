@@ -18,8 +18,8 @@
 .diagram-palette-item svg { width: 68px; height: 42px; }
 .diagram-canvas-panel { min-width: 0; min-height: 0; overflow: hidden; position: relative; }
 .diagram-canvas-panel.is-busy { pointer-events: none; opacity: .7; }
-.diagram-canvas-viewport { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; touch-action: none; background-color: var(--mac-bg); background-image: radial-gradient(var(--mac-separator) 1px, transparent 1px); background-size: 20px 20px; }
-.diagram-canvas-sheet { position: relative; min-width: 1px; min-height: 1px; }
+.diagram-canvas-viewport { position: relative; width: 100%; height: 100%; overflow: clip; overscroll-behavior: contain; touch-action: none; background-color: var(--mac-bg); background-image: radial-gradient(var(--mac-separator) 1px, transparent 1px); background-size: 20px 20px; }
+.diagram-canvas-sheet { position: absolute; left: 0; top: 0; min-width: 1px; min-height: 1px; }
 .diagram-canvas-sheet svg { display: block; overflow: visible; font-family: 'Segoe UI', sans-serif; font-size: 14px; user-select: none; }
 .diagram-node { cursor: move; outline: none; }
 .diagram-node:focus-visible > :first-child { stroke: var(--mac-accent); stroke-width: 4; }

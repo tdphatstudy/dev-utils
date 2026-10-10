@@ -1,15 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { diagramDocumentBounds, diagramEdgePoints, diagramEdgeLabelLayout, diagramNodeLabelLines, diagramTextColor, type DiagramDocument, type DiagramNode, type DiagramShape } from '@shared/chart-diagrams/document'
 import { moveDiagramSelection } from '@shared/chart-diagrams/editing'
+import { type CanvasPoint, type CanvasView } from '@shared/chart-diagrams/viewport'
 import { useI18n } from '@renderer/i18n'
+import { useCanvasNavigation } from './useCanvasNavigation'
 
 export type CanvasMode = 'select' | 'connect' | 'pan'
-type Gesture = { pointer: number; type: 'move' | 'resize' | 'connect' | 'marquee'; id: string; ids: string[]; x: number; y: number; before: DiagramDocument; previousSelection: string[] }
+type Gesture = { pointer: number; pointerType: string; capture: Element; dragged: boolean; type: 'move' | 'resize' | 'connect' | 'marquee'; id: string; ids: string[]; x: number; y: number; before: DiagramDocument; previousSelection: string[] }
 type Props = {
   document: DiagramDocument
   selected: string[]
   mode: CanvasMode
   zoom: number
+  fit: boolean
+  reset: number
   snap: boolean
   onZoom: (zoom: number) => void
   connecting: string | null
@@ -33,69 +37,55 @@ export function NodeShape({ node }: { node: DiagramNode }): JSX.Element {
   }
 }
 
-export function DiagramCanvas({ document, selected, mode, zoom, snap, onZoom, connecting, select, connect, commit, preview, add, onGestureChange }: Props): JSX.Element {
+export function DiagramCanvas({ document, selected, mode, zoom, fit, reset, snap, onZoom, connecting, select, connect, commit, preview, add, onGestureChange }: Props): JSX.Element {
   const { t } = useI18n()
   const svgRef = useRef<SVGSVGElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const live = useRef(document)
   live.current = document
-  const pan = useRef<{ pointer: number; x: number; y: number; left: number; top: number } | null>(null)
+  const pan = useRef<{ pointer: number; x: number; y: number; view: CanvasView } | null>(null)
+  const touches = useRef(new Map<number, CanvasPoint>())
+  const touchNavigation = useRef(false)
+  const pinch = useRef<{ ids: [number, number]; start: [CanvasPoint, CanvasPoint]; view: CanvasView } | null>(null)
+  const lastTap = useRef<{ id: string; at: number } | null>(null)
+  const abortRef = useRef<() => void>(() => {})
   const [line, setLine] = useState<{ from: string; x: number; y: number } | null>(null)
   const [editing, setEditing] = useState<{ id: string; label: string; before: DiagramDocument } | null>(null)
   const [space, setSpace] = useState(false)
   const [marquee, setMarquee] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
-  const oldZoom = useRef(zoom)
-  const anchor = useRef<{ x: number; y: number; screenX: number; screenY: number } | null>(null)
-  const wheelState = useRef({ zoom, onZoom, editing: !!editing })
-  wheelState.current = { zoom, onZoom, editing: !!editing }
+  const bounds = diagramDocumentBounds(document)
+  const navigation = useCanvasNavigation(viewport, { zoom, fit, reset, ...bounds, onZoom, blocked: () => !!gesture.current || !!pan.current || touchNavigation.current || !!editing })
+  const scale = navigation.view.zoom
   useEffect(() => {
     const release = (): void => setSpace(false)
     const blur = (): void => {
       release()
-      const active = pan.current
-      if (!active) return
-      pan.current = null
-      onGestureChange(false)
-      if (viewport.current?.hasPointerCapture(active.pointer)) viewport.current.releasePointerCapture(active.pointer)
+      abortRef.current()
     }
     const keyup = (event: KeyboardEvent): void => { if (event.code === 'Space') release() }
     window.addEventListener('keyup', keyup)
     window.addEventListener('blur', blur)
     return () => { window.removeEventListener('keyup', keyup); window.removeEventListener('blur', blur) }
   }, [])
-  useEffect(() => {
-    const element = viewport.current
-    if (!element) return
-    const wheel = (event: WheelEvent): void => {
-      if (!(event.ctrlKey || event.metaKey)) return
-      event.preventDefault()
-      const state = wheelState.current
-      if (gesture.current || pan.current || state.editing || !event.deltaY) return
-      const box = element.getBoundingClientRect()
-      const screenX = event.clientX - box.left, screenY = event.clientY - box.top
-      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1)
-      const factor = Math.exp(-Math.max(-200, Math.min(200, delta)) * .002)
-      const next = Math.round(Math.max(.25, Math.min(4, state.zoom * factor)) * 100) / 100
-      if (next === state.zoom) return
-      anchor.current = { x: (element.scrollLeft + screenX) / state.zoom, y: (element.scrollTop + screenY) / state.zoom, screenX, screenY }
-      state.onZoom(next)
-    }
-    element.addEventListener('wheel', wheel, { passive: false })
-    return () => element.removeEventListener('wheel', wheel)
-  }, [])
-  useLayoutEffect(() => {
-    const element = viewport.current
-    if (element && oldZoom.current !== zoom) {
-      const previous = oldZoom.current
-      const at = anchor.current ?? { x: (element.scrollLeft + element.clientWidth / 2) / previous, y: (element.scrollTop + element.clientHeight / 2) / previous, screenX: element.clientWidth / 2, screenY: element.clientHeight / 2 }
-      element.scrollLeft = at.x * zoom - at.screenX
-      element.scrollTop = at.y * zoom - at.screenY
-    }
-    oldZoom.current = zoom
-    anchor.current = null
-  }, [zoom])
-  const bounds = diagramDocumentBounds(document)
+  const cancelDocumentGesture = (): void => {
+    const active = gesture.current
+    gesture.current = null
+    if (active) { live.current = active.before; preview(active.before); select(active.previousSelection) }
+    setLine(null); setMarquee(null)
+  }
+  abortRef.current = () => {
+    const active = gesture.current, activePan = pan.current, pointers = [...touches.current.keys()]
+    cancelDocumentGesture()
+    pan.current = null; pinch.current = null; touches.current.clear(); touchNavigation.current = false
+    onGestureChange(false)
+    if (active?.capture.hasPointerCapture(active.pointer)) active.capture.releasePointerCapture(active.pointer)
+    for (const pointer of [...pointers, ...(activePan ? [activePan.pointer] : [])]) if (viewport.current?.hasPointerCapture(pointer)) viewport.current.releasePointerCapture(pointer)
+  }
+  const screenPoint = (event: PointerEvent): CanvasPoint => {
+    const box = viewport.current!.getBoundingClientRect()
+    return { x: event.clientX - box.left, y: event.clientY - box.top }
+  }
   const point = (x: number, y: number): { x: number; y: number } => {
     const matrix = svgRef.current?.getScreenCTM()
     if (!matrix) return { x: 0, y: 0 }
@@ -103,14 +93,15 @@ export function DiagramCanvas({ document, selected, mode, zoom, snap, onZoom, co
     return { x: value.x, y: value.y }
   }
   const start = (event: PointerEvent, id: string, type: Gesture['type']): void => {
-    if (event.button !== 0 || gesture.current || editing) return
+    if (event.button !== 0 || gesture.current || editing || touchNavigation.current) return
     event.preventDefault(); event.stopPropagation()
     if (mode === 'connect' && type === 'move') { connect(id); return }
     if (event.shiftKey && type === 'move') { select(selected.includes(id) ? selected.filter(value => value !== id) : [...selected, id]); return }
     const ids = type === 'move' && selected.includes(id) ? selected : [id]
     select(ids)
     const at = point(event.clientX, event.clientY)
-    gesture.current = { pointer: event.pointerId, type, id, ids, ...at, before: document, previousSelection: selected }
+    navigation.freeze()
+    gesture.current = { pointer: event.pointerId, pointerType: event.pointerType, capture: event.currentTarget, dragged: false, type, id, ids, ...at, before: document, previousSelection: selected }
     onGestureChange(true)
     event.currentTarget.setPointerCapture(event.pointerId)
     if (type === 'connect') setLine({ from: id, ...at })
@@ -129,6 +120,8 @@ export function DiagramCanvas({ document, selected, mode, zoom, snap, onZoom, co
     const original = active.before.nodes.find(node => node.id === active.id)
     if (!original) return
     let dx = at.x - active.x, dy = at.y - active.y
+    if (active.pointerType === 'touch' && !active.dragged && Math.hypot(dx, dy) * scale < 6) return
+    active.dragged = true
     if (snap && !event.altKey) {
       if (active.type === 'move') { dx = Math.round((original.x + dx) / 10) * 10 - original.x; dy = Math.round((original.y + dy) / 10) * 10 - original.y }
       else { dx = Math.round((original.width + dx) / 10) * 10 - original.width; dy = Math.round((original.height + dy) / 10) * 10 - original.height }
@@ -153,8 +146,18 @@ export function DiagramCanvas({ document, selected, mode, zoom, snap, onZoom, co
       const at = point(event.clientX, event.clientY)
       const target = [...document.nodes].reverse().find(node => node.id !== active.id && at.x >= node.x && at.x <= node.x + node.width && at.y >= node.y && at.y <= node.y + node.height)
       if (target && !document.edges.some(edge => edge.from === active.id && edge.to === target.id)) commit({ ...document, edges: [...document.edges, { id: `edge-${crypto.randomUUID()}`, from: active.id, to: target.id, label: '' }] })
-    } else commit(live.current, active.before)
-    if (svgRef.current?.hasPointerCapture(event.pointerId)) svgRef.current.releasePointerCapture(event.pointerId)
+    } else {
+      commit(live.current, active.before)
+      if (active.pointerType === 'touch' && active.type === 'move' && !active.dragged) {
+        const previous = lastTap.current
+        if (previous?.id === active.id && event.timeStamp - previous.at < 350) {
+          const node = active.before.nodes.find(node => node.id === active.id)
+          if (node) setEditing({ id: node.id, label: node.label, before: active.before })
+          lastTap.current = null
+        } else lastTap.current = { id: active.id, at: event.timeStamp }
+      }
+    }
+    if (active.capture.hasPointerCapture(event.pointerId)) active.capture.releasePointerCapture(event.pointerId)
   }
   const finishText = (cancelled = false): void => {
     if (editing) {
@@ -164,29 +167,79 @@ export function DiagramCanvas({ document, selected, mode, zoom, snap, onZoom, co
     setEditing(null)
   }
   const editedNode = editing && document.nodes.find(node => node.id === editing.id)
-  return <div ref={viewport} className={`diagram-canvas-viewport mode-${space ? 'pan' : mode}`} data-diagram-viewport dir="ltr"
-    style={{ backgroundSize: `${10 * zoom}px ${10 * zoom}px` }}
-    onScroll={event => { event.currentTarget.style.backgroundPosition = `${-event.currentTarget.scrollLeft}px ${-event.currentTarget.scrollTop}px` }}
+  return <div ref={viewport} className={`diagram-canvas-viewport mode-${space ? 'pan' : mode}`} data-diagram-viewport data-camera-x={navigation.view.x} data-camera-y={navigation.view.y} dir="ltr"
+    style={{ backgroundSize: `${10 * scale}px ${10 * scale}px`, backgroundPosition: `${navigation.view.x}px ${navigation.view.y}px` }}
     onKeyDownCapture={event => {
       if (event.code !== 'Space' || event.ctrlKey || event.metaKey || event.altKey || event.target instanceof Element && event.target.closest('input,textarea,[contenteditable="true"]')) return
       event.preventDefault(); event.stopPropagation(); setSpace(true)
     }}
     onPointerDownCapture={event => {
-      if (!viewport.current || gesture.current || editing || !((mode === 'pan' || space) && event.button === 0 || event.button === 1)) return
+      if (!viewport.current || editing || event.target instanceof Element && event.target.closest('textarea,input')) return
+      if (event.pointerType === 'touch') {
+        touches.current.set(event.pointerId, screenPoint(event))
+        if (touchNavigation.current) { event.preventDefault(); event.stopPropagation(); viewport.current.setPointerCapture(event.pointerId); return }
+        if (touches.current.size === 2) {
+          event.preventDefault(); event.stopPropagation()
+          cancelDocumentGesture(); pan.current = null
+          touchNavigation.current = true
+          lastTap.current = null
+          const ids = [...touches.current.keys()] as [number, number]
+          pinch.current = { ids, start: [touches.current.get(ids[0])!, touches.current.get(ids[1])!], view: navigation.current() }
+          navigation.freeze(); onGestureChange(true)
+          for (const id of ids) viewport.current.setPointerCapture(id)
+          return
+        }
+      }
+      const touchBackground = event.pointerType === 'touch' && !(event.target instanceof Element && event.target.closest('[data-diagram-node],[data-diagram-edge]'))
+      if (gesture.current || !((mode === 'pan' || space || touchBackground) && event.button === 0 || event.button === 1)) return
       event.preventDefault(); event.stopPropagation()
-      pan.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: viewport.current.scrollLeft, top: viewport.current.scrollTop }
+      navigation.freeze()
+      pan.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, view: navigation.current() }
       svgRef.current?.focus({ preventScroll: true })
       onGestureChange(true)
       viewport.current.setPointerCapture(event.pointerId)
     }}
+    onPointerMoveCapture={event => {
+      if (event.pointerType !== 'touch' || !touches.current.has(event.pointerId)) return
+      touches.current.set(event.pointerId, screenPoint(event))
+      if (!touchNavigation.current) return
+      event.preventDefault(); event.stopPropagation()
+      const active = pinch.current
+      if (active && touches.current.has(active.ids[0]) && touches.current.has(active.ids[1])) navigation.pinch(active.view, active.start, [touches.current.get(active.ids[0])!, touches.current.get(active.ids[1])!])
+    }}
     onPointerMove={event => {
       const active = pan.current
-      if (!active || active.pointer !== event.pointerId || !viewport.current) return
-      viewport.current.scrollLeft = active.left - event.clientX + active.x
-      viewport.current.scrollTop = active.top - event.clientY + active.y
+      if (active?.pointer === event.pointerId) navigation.pan(active.view, event.clientX - active.x, event.clientY - active.y)
+      else move(event)
     }}
-    onPointerUp={event => { if (pan.current?.pointer === event.pointerId) { pan.current = null; onGestureChange(false) } }}
-    onPointerCancel={() => { if (pan.current) { pan.current = null; onGestureChange(false) } }} onLostPointerCapture={() => { if (pan.current) { pan.current = null; onGestureChange(false) } }}
+    onPointerUpCapture={event => {
+      if (event.pointerType !== 'touch') return
+      touches.current.delete(event.pointerId)
+      if (!touchNavigation.current) return
+      event.preventDefault(); event.stopPropagation()
+      pinch.current = null
+      if (!touches.current.size) { touchNavigation.current = false; onGestureChange(false) }
+    }}
+    onPointerUp={event => { if (pan.current?.pointer === event.pointerId) { pan.current = null; onGestureChange(false) } else end(event) }}
+    onPointerCancelCapture={event => { if (event.pointerType === 'touch') { touches.current.delete(event.pointerId); if (touchNavigation.current) { abortRef.current(); event.stopPropagation() } } }}
+    onPointerCancel={event => { if (pan.current?.pointer === event.pointerId) { pan.current = null; onGestureChange(false) } else end(event, true) }}
+    onLostPointerCapture={event => {
+      if (touchNavigation.current) { if (event.target === viewport.current && touches.current.has(event.pointerId)) abortRef.current(); return }
+      if (pan.current?.pointer === event.pointerId) { pan.current = null; onGestureChange(false) }
+      end(event, true)
+    }}
+    onPointerDown={event => {
+      if (event.button !== 0 || editing || gesture.current || event.target instanceof Element && event.target.closest('[data-diagram-node],[data-diagram-edge]')) return
+      svgRef.current?.focus({ preventScroll: true })
+      if (mode !== 'select') { select([]); return }
+      event.preventDefault()
+      const at = point(event.clientX, event.clientY)
+      navigation.freeze()
+      gesture.current = { pointer: event.pointerId, pointerType: event.pointerType, capture: event.currentTarget, dragged: false, type: 'marquee', id: '', ids: event.shiftKey ? selected : [], ...at, before: document, previousSelection: selected }
+      if (!event.shiftKey) select([])
+      onGestureChange(true)
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }}
     onDragOver={event => { if (event.dataTransfer.types.includes('application/devfusion-shape')) event.preventDefault() }}
     onDrop={event => {
       const shape = event.dataTransfer.getData('application/devfusion-shape')
@@ -195,20 +248,8 @@ export function DiagramCanvas({ document, selected, mode, zoom, snap, onZoom, co
       const at = point(event.clientX, event.clientY)
       add(shape as DiagramShape, at.x - 80, at.y - 45)
     }}>
-    <div className="diagram-canvas-sheet" style={{ width: bounds.width * zoom, height: bounds.height * zoom }}>
-      <svg ref={svgRef} data-diagram-canvas role="group" aria-label={t('Diagram canvas')} viewBox={`0 0 ${bounds.width} ${bounds.height}`} width="100%" height="100%" tabIndex={0}
-        onPointerMove={move} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)} onLostPointerCapture={event => end(event, true)}
-        onPointerDown={event => {
-          if (event.target !== event.currentTarget || event.button !== 0 || editing) return
-          svgRef.current?.focus({ preventScroll: true })
-          if (mode !== 'select') { select([]); return }
-          event.preventDefault()
-          const at = point(event.clientX, event.clientY)
-          gesture.current = { pointer: event.pointerId, type: 'marquee', id: '', ids: event.shiftKey ? selected : [], ...at, before: document, previousSelection: selected }
-          if (!event.shiftKey) select([])
-          onGestureChange(true)
-          event.currentTarget.setPointerCapture(event.pointerId)
-        }}>
+    <div className="diagram-canvas-sheet" style={{ width: bounds.width * scale, height: bounds.height * scale, transform: `translate(${navigation.view.x}px, ${navigation.view.y}px)` }}>
+      <svg ref={svgRef} data-diagram-canvas role="group" aria-label={t('Diagram canvas')} viewBox={`0 0 ${bounds.width} ${bounds.height}`} width="100%" height="100%" tabIndex={0}>
         <defs><marker id="canvas-connection-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="currentColor" /></marker></defs>
         {document.edges.map(edge => {
           const from = document.nodes.find(node => node.id === edge.from), to = document.nodes.find(node => node.id === edge.to)
@@ -225,7 +266,7 @@ export function DiagramCanvas({ document, selected, mode, zoom, snap, onZoom, co
         {document.nodes.map(node => {
           const lines = diagramNodeLabelLines(node)
           return <g key={node.id} data-diagram-node={node.id} transform={`translate(${node.x} ${node.y})`} role="button" tabIndex={0} aria-label={node.label || t('Shape')} aria-pressed={selected.includes(node.id)} className="diagram-node"
-            onPointerDown={event => { event.currentTarget.focus({ preventScroll: true }); start(event, node.id, 'move') }} onDoubleClick={() => { select([node.id]); setEditing({ id: node.id, label: node.label, before: document }) }}
+            onPointerDown={event => { event.currentTarget.focus({ preventScroll: true }); start(event, node.id, 'move') }} onDoubleClick={event => { if (mode === 'pan' || space || event.shiftKey) return; select([node.id]); setEditing({ id: node.id, label: node.label, before: document }) }}
             onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (mode === 'connect') connect(node.id); else select(event.shiftKey ? [...new Set([...selected, node.id])] : [node.id]) } }}>
             <NodeShape node={node} />
             <text x={node.width / 2} y={node.height / 2 - (lines.length - 1) * 9} fill={diagramTextColor(node.fill)} textAnchor="middle" dominantBaseline="middle" pointerEvents="none">{lines.map((text, index) => <tspan key={index} x={node.width / 2} dy={index ? 18 : 0}>{text}</tspan>)}</text>
@@ -240,7 +281,7 @@ export function DiagramCanvas({ document, selected, mode, zoom, snap, onZoom, co
         {marquee && <rect {...marquee} className="diagram-marquee" pointerEvents="none" />}
       </svg>
       {editedNode && editing && <textarea key={editedNode.id} data-diagram-inline-label autoFocus aria-label={t('Label')} value={editing.label} maxLength={2000}
-        style={{ left: editedNode.x * zoom, top: editedNode.y * zoom, width: editedNode.width * zoom, height: editedNode.height * zoom }}
+        style={{ left: editedNode.x * scale, top: editedNode.y * scale, width: editedNode.width * scale, height: editedNode.height * scale }}
         onChange={event => { const label = event.target.value; setEditing({ ...editing, label }); preview({ ...document, nodes: document.nodes.map(node => node.id === editing.id ? { ...node, label } : node) }) }} onBlur={() => finishText()}
         onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); finishText(true) } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); finishText() } }} />}
     </div>

@@ -38,6 +38,7 @@ export default function CanvasDiagramStudio(): JSX.Element {
   const [workspace, setWorkspace] = useState<'canvas' | 'source'>('canvas')
   const [connecting, setConnecting] = useState<string | null>(null)
   const [zoom, setZoom] = useState('100')
+  const [viewReset, setViewReset] = useState(0)
   const [fitScale, setFitScale] = useState(1)
   const [imageSize, setImageSize] = useState('1200')
   const [busy, setBusy] = useState(false)
@@ -118,6 +119,7 @@ export default function CanvasDiagramStudio(): JSX.Element {
   }
   const replace = (next: DiagramDocument, imported = false): void => {
     commit(next); setSelected(null); setConnecting(null); setMode('select'); setWorkspace('canvas')
+    setZoom('fit'); setViewReset(value => value + 1)
     if (imported) setSaved(JSON.stringify(next))
   }
   const importProject = async (file: File): Promise<void> => {
@@ -147,8 +149,9 @@ export default function CanvasDiagramStudio(): JSX.Element {
     } catch { setError('Could not export this image. Try SVG or a smaller image.') }
     finally { if (operation === generation.current) setBusy(false) }
   }
-  const changeZoom = (delta: number): void => setZoom(String(Math.max(25, Math.min(400, (zoom === 'fit' ? Math.round(fitScale * 100) : Number(zoom)) + delta))))
-  const zoomOptions = [...new Set([25, 50, 75, 100, 125, 150, 175, 200, 300, 400, ...(zoom === 'fit' ? [] : [Number(zoom)])])].sort((a, b) => a - b)
+  const changeZoom = (delta: number): void => setZoom(String(Math.max(10, Math.min(400, (zoom === 'fit' ? fitScale * 100 : Number(zoom)) + delta))))
+  const fitView = (): void => { setZoom('fit'); setViewReset(value => value + 1) }
+  const zoomOptions = [...new Set([10, 25, 50, 75, 100, 125, 150, 175, 200, 300, 400, ...(zoom === 'fit' ? [] : [Number(zoom)])])].sort((a, b) => a - b)
   return <div data-diagram-studio className="diagram-studio" onKeyDown={event => {
     if (locked || (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable="true"]'))) return
     if (event.key === 'Escape') { setConnecting(null); setMode('select'); setSelection([]); return }
@@ -167,7 +170,7 @@ export default function CanvasDiagramStudio(): JSX.Element {
     if (!event.ctrlKey && !event.metaKey && event.target instanceof Element && event.target.closest('[data-diagram-viewport]')) {
       if (event.key === '+' || event.key === '=') { event.preventDefault(); changeZoom(25) }
       else if (event.key === '-') { event.preventDefault(); changeZoom(-25) }
-      else if (event.key === '0') { event.preventDefault(); setZoom('fit') }
+      else if (event.key === '0') { event.preventDefault(); fitView() }
     }
   }}>
     <ToolToolbar label={t('Tool actions')}>
@@ -187,11 +190,11 @@ export default function CanvasDiagramStudio(): JSX.Element {
         <button className="mac-btn-ghost" disabled={locked || !selectedNodes.length || document.nodes.length + selectedNodes.length > MAX_DIAGRAM_NODES || document.edges.length + document.edges.filter(value => selectedNodes.some(node => node.id === value.from) && selectedNodes.some(node => node.id === value.to)).length > MAX_DIAGRAM_EDGES} aria-label={t('Duplicate shape')} title={t('{action} ({shortcut})', { action: t('Duplicate shape'), shortcut: 'Ctrl/Cmd+D' })} onClick={duplicate}><Copy size={15} /></button>
         <button className="mac-btn-ghost" disabled={locked || !selection.length} aria-label={t('Delete selected')} title={t('Delete selected')} onClick={remove}><Trash2 size={15} /></button>
         <label className="diagram-snap"><input type="checkbox" checked={snap} disabled={locked} onChange={event => setSnap(event.target.checked)} />{t('Snap to grid')}</label>
-        <div className="diagram-zoom-controls"><button className="mac-btn-ghost" disabled={locked} aria-label={t('Zoom out')} title={t('{action} ({shortcut})', { action: t('Zoom out'), shortcut: '−' })} onClick={() => changeZoom(-25)}><ZoomOut size={15} /></button><select className="mac-input" disabled={locked} aria-label={t('Zoom')} value={zoom} onChange={event => setZoom(event.target.value)}><option value="fit">{t('Fit')}</option>{zoomOptions.map(value => <option key={value} value={value}>{value}%</option>)}</select><button className="mac-btn-ghost" disabled={locked} aria-label={t('Zoom in')} title={t('{action} ({shortcut})', { action: t('Zoom in'), shortcut: '+' })} onClick={() => changeZoom(25)}><ZoomIn size={15} /></button><button className="mac-btn-ghost" disabled={locked} title={t('{action} ({shortcut})', { action: t('Fit'), shortcut: '0' })} onClick={() => { setZoom('fit'); panelRef.current?.querySelector('[data-diagram-viewport]')?.scrollTo(0, 0) }}>{t('Fit')}</button></div>
+        <div className="diagram-zoom-controls"><button className="mac-btn-ghost" disabled={locked} aria-label={t('Zoom out')} title={t('{action} ({shortcut})', { action: t('Zoom out'), shortcut: '−' })} onClick={() => changeZoom(-25)}><ZoomOut size={15} /></button><select className="mac-input" disabled={locked} aria-label={t('Zoom')} value={zoom} onChange={event => setZoom(event.target.value)}><option value="fit">{t('Fit')}</option>{zoomOptions.map(value => <option key={value} value={value}>{Math.round(value * 10) / 10}%</option>)}</select><button className="mac-btn-ghost" disabled={locked} aria-label={t('Zoom in')} title={t('{action} ({shortcut})', { action: t('Zoom in'), shortcut: '+' })} onClick={() => changeZoom(25)}><ZoomIn size={15} /></button><button className="mac-btn-ghost" disabled={locked} title={t('{action} ({shortcut})', { action: t('Fit'), shortcut: '0' })} onClick={fitView}>{t('Fit')}</button></div>
       </div>
       <div className="diagram-workspace">
         <aside className="diagram-palette" aria-label={t('Shapes')}><h2>{t('Shapes')}</h2>{DIAGRAM_SHAPES.map(shape => <button key={shape} className="diagram-palette-item" draggable={!locked && document.nodes.length < MAX_DIAGRAM_NODES} disabled={locked || document.nodes.length >= MAX_DIAGRAM_NODES} aria-label={t('Add {shape}', { shape: t(SHAPE_LABELS[shape]) })} onDragStart={event => { event.dataTransfer.setData('application/devfusion-shape', shape); event.dataTransfer.effectAllowed = 'copy' }} onClick={() => add(shape)}><svg viewBox="-5 -5 110 70" aria-hidden="true"><NodeShape node={{ id: 'preview', shape, x: 0, y: 0, width: 100, height: 60, label: '', fill: dark ? '#283c56' : '#edf5ff', stroke: '#307bd9' }} /></svg><span>{t(SHAPE_LABELS[shape])}</span></button>)}</aside>
-        <div ref={panelRef} className={`diagram-canvas-panel ${busy || sourceBusy ? 'is-busy' : ''}`}><DiagramCanvas document={document} selected={selection} mode={mode} snap={snap} zoom={zoom === 'fit' ? fitScale : Number(zoom) / 100} onZoom={scale => setZoom(String(Math.round(scale * 100)))} connecting={connecting} select={setSelection} connect={connect} commit={commit} preview={history.preview} add={add} onGestureChange={setGestureBusy} /></div>
+        <div ref={panelRef} className={`diagram-canvas-panel ${busy || sourceBusy ? 'is-busy' : ''}`}><DiagramCanvas document={document} selected={selection} mode={mode} snap={snap} fit={zoom === 'fit'} reset={viewReset} zoom={zoom === 'fit' ? fitScale : Number(zoom) / 100} onZoom={scale => setZoom(String(scale * 100))} connecting={connecting} select={setSelection} connect={connect} commit={commit} preview={history.preview} add={add} onGestureChange={setGestureBusy} /></div>
         <aside data-diagram-properties className="diagram-properties" aria-label={t('Properties')}>
           <h2>{t('Properties')}</h2>
           <label><span>{t('Diagram title')}</span><input className="mac-input" maxLength={160} disabled={locked} value={document.title} onChange={event => commit({ ...document, title: event.target.value })} /></label>
@@ -204,7 +207,7 @@ export default function CanvasDiagramStudio(): JSX.Element {
           <div className="diagram-export"><label><span>{t('PNG size')}</span><select className="mac-input" value={imageSize} disabled={locked} onChange={event => setImageSize(event.target.value)}>{['600', '1200', '2400'].map(value => <option key={value}>{value}</option>)}</select></label><button className="mac-btn-secondary" disabled={locked || !document.nodes.length} onClick={() => void exportImage(false)}>{t('Export SVG')}</button><button className="mac-btn-secondary" disabled={locked || !document.nodes.length} onClick={() => void exportImage(true)}>{t('Export PNG')}</button></div>
         </aside>
       </div>
-      <footer className="diagram-footer"><span>{connecting ? t('Choose two shapes to connect them.') : t('Ctrl/Cmd + wheel: zoom · Space + drag: pan · Shift + click: select more')}</span>{connecting && <button className="mac-btn-ghost" onClick={() => setConnecting(null)}>{t('Cancel connection')}</button>}<span>{t('{nodes} shapes · {edges} connections', { nodes: document.nodes.length, edges: document.edges.length })}</span><details className="diagram-shortcuts"><summary>{t('Canvas shortcuts')}</summary><div><p>{t('Drag shapes onto the canvas. Double-click to edit text.')}</p><p>{t('Drag empty space to select shapes. Ctrl/Cmd+A selects all.')}</p><p>{t('Move shapes with arrow keys. Hold Shift for larger steps.')}</p><p>{t('Ctrl/Cmd+D duplicates · Delete removes · +/− zoom · 0 fits')}</p></div></details></footer>
+      <footer className="diagram-footer"><span>{connecting ? t('Choose two shapes to connect them.') : t('Ctrl/Cmd + wheel: zoom · Space + drag: pan · Shift + click: select more')}</span>{connecting && <button className="mac-btn-ghost" onClick={() => setConnecting(null)}>{t('Cancel connection')}</button>}<span>{t('{nodes} shapes · {edges} connections', { nodes: document.nodes.length, edges: document.edges.length })}</span><details className="diagram-shortcuts"><summary>{t('Canvas shortcuts')}</summary><div><p>{t('Trackpad: swipe with two fingers to pan, pinch to zoom. Touchscreen: drag empty space to pan, pinch with two fingers.')}</p><p>{t('Drag shapes onto the canvas. Double-click to edit text.')}</p><p>{t('Drag empty space to select shapes. Ctrl/Cmd+A selects all.')}</p><p>{t('Move shapes with arrow keys. Hold Shift for larger steps.')}</p><p>{t('Ctrl/Cmd+D duplicates · Delete removes · +/− zoom · 0 fits')}</p></div></details></footer>
     </>}
     {dialog}<span className="sr-only" role="status" aria-live="polite">{status && t(status)}</span>
   </div>
