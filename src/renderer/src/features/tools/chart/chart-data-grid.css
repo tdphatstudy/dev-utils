@@ -1,0 +1,81 @@
+.chart-grid-scroll {
+  max-height: 380px;
+  overflow: auto;
+  border: 1px solid var(--mac-separator);
+  border-radius: 8px;
+}
+
+.chart-grid-scroll table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+  text-align: left;
+}
+
+.chart-grid-scroll td,
+.chart-grid-scroll th {
+  padding: 4px;
+  border-bottom: 1px solid var(--mac-separator);
+  vertical-align: middle;
+}
+
+.chart-grid-scroll thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--mac-control);
+}
+
+.chart-grid-cell,
+.chart-grid-column {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 192px;
+}
+
+.chart-grid-cell input,
+.chart-grid-column input {
+  width: 116px;
+  flex: 1;
+  padding: 5px 6px;
+  font-size: 12px;
+}
+
+.chart-grid-cell input[aria-invalid='true'],
+.chart-grid-column input[aria-invalid='true'] {
+  border-color: var(--mac-danger);
+  outline-color: var(--mac-danger);
+}
+
+.chart-grid-cell .chart-grid-type {
+  width: 72px;
+  flex: none;
+  padding: 5px 2px;
+  font-size: 10px;
+}
+
+.chart-grid-row-number {
+  min-width: 30px;
+  text-align: center;
+  color: var(--mac-label-secondary);
+  font-size: 10px;
+}
+
+.chart-grid-remove {
+  padding: 4px 7px;
+  line-height: 1;
+}
+
+.chart-grid-add-column {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-grid-add-column input {
+  width: 140px;
+  flex: 1;
+}

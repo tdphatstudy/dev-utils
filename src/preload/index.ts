@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { isThemeState, type ThemeMode, type ThemeState } from '@shared/theme'
 import type { ClipboardApi } from '@shared/clipboard/types'
 import type { QuickToolsApi } from '@shared/quick-tools'
+import type { ChartsApi, ChartProjectSaveRequest } from '@shared/chart/project-save'
 import { isVaultLockEvent, type RecoveredVaultDraft, type SecurityState, type VaultIdleMinutes, type VaultLockEvent } from '@shared/security-policy'
 import type { HttpRequestPayload, HttpResponsePayload } from '@shared/http/types'
 import type { SecurityToolId, StressInput, StressProgress, ProbeInput, HeaderReport, CorsInput, CorsReport } from '@shared/security-testing/types'
@@ -72,6 +73,9 @@ const quickToolsApi: QuickToolsApi = {
 const api = {
   clipboard: clipboardApi,
   quickTools: quickToolsApi,
+  charts: {
+    saveProject: (request: ChartProjectSaveRequest): Promise<boolean> => ipcRenderer.invoke('charts:saveProject', request)
+  } satisfies ChartsApi,
   securityTesting: {
     accepted: (id: SecurityToolId): Promise<boolean> => ipcRenderer.invoke('securityTesting:accepted', id),
     accept: (id: SecurityToolId): Promise<void> => ipcRenderer.invoke('securityTesting:accept', id),

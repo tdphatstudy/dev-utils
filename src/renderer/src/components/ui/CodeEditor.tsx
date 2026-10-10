@@ -52,6 +52,8 @@ interface Props {
   label?: string
   onRun?: () => void
   maxLength?: number
+  maxBytes?: number
+  onLimit?: () => void
 }
 
 const baseTheme = EditorView.theme({
@@ -125,7 +127,9 @@ export function CodeEditor({
   issue,
   label,
   onRun,
-  maxLength
+  maxLength,
+  maxBytes,
+  onLimit
 }: Props): JSX.Element {
   const { t, locale } = useI18n()
   const theme = useAppStore((s) => s.theme)
@@ -166,7 +170,11 @@ export function CodeEditor({
           ? [Decoration.mark({ class: 'cm-error-token', attributes: { title: diagnostic?.error ?? '' } }).range(errorOffset, errorOffset + 1)] : [])
       ]
       return [baseTheme, EditorView.lineWrapping, languageExtension(language, sqlDialect),
-        ...(maxLength === undefined ? [] : [EditorState.transactionFilter.of(transaction => transaction.newDoc.length <= maxLength ? transaction : [])]),
+        ...(maxLength === undefined && maxBytes === undefined ? [] : [EditorState.transactionFilter.of(transaction => {
+          if ((maxLength === undefined || transaction.newDoc.length <= maxLength) && (maxBytes === undefined || new TextEncoder().encode(transaction.newDoc.toString()).byteLength <= maxBytes)) return transaction
+          onLimit?.()
+          return []
+        })]),
         EditorView.decorations.of(Decoration.set(decorations, true)),
         EditorView.contentAttributes.of({
           'aria-label': label ? t(label) : `${t(readOnly ? 'Output' : 'Input')} ${language} editor`,
@@ -183,7 +191,7 @@ export function CodeEditor({
           return false
         } }))].flat()
     },
-    [locale, language, sqlDialect, errorOffset, value, diagnostic, diagnosticId, readOnly, label, onRun, maxLength, runShortcut.binding, runShortcut.platform, runShortcut.matches]
+    [locale, language, sqlDialect, errorOffset, value, diagnostic, diagnosticId, readOnly, label, onRun, maxLength, maxBytes, onLimit, runShortcut.binding, runShortcut.platform, runShortcut.matches]
   )
 
   const jumpToError = (): void => {

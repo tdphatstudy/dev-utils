@@ -44,6 +44,7 @@ jobs:
       - run: pnpm test:ui:i18n
       - run: node tests/quick-tools-ui.smoke.mjs
       - run: pnpm test:ui:release
+      - run: pnpm test:ui:charts
       - run: node tests/ux-review-ui.smoke.mjs
       - name: Native security smoke (Linux)
         if: runner.os == 'Linux'
@@ -63,6 +64,12 @@ jobs:
       - name: Native quick-window bridge and language smoke (Windows/macOS)
         if: runner.os != 'Linux'
         run: node tests/electron-quick-tools.smoke.mjs
+      - name: Native chart file URL and exports (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm test:electron:charts
+      - name: Native chart file URL and exports (Windows/macOS)
+        if: runner.os != 'Linux'
+        run: pnpm test:electron:charts
       - name: Package with fuse verification
         run: pnpm exec electron-builder --dir --publish never
       - name: Protected bytecode and tamper smoke (Linux)

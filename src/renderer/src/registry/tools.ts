@@ -35,6 +35,8 @@ import {
   Palette,
   ScanText,
   ClipboardList,
+  ChartColumn,
+  Workflow,
   type LucideIcon
 } from 'lucide-react'
 
@@ -45,6 +47,7 @@ export type ToolGroupId =
   | 'sql'
   | 'convert'
   | 'design'
+  | 'chart'
   | 'base64'
   | 'security'
   | 'hacking'
@@ -81,6 +84,7 @@ export const toolGroups: ToolGroup[] = [
   { id: 'sql', name: 'SQL', icon: Database, order: 3 },
   { id: 'convert', name: 'Convert', icon: ArrowLeftRight, order: 4 },
   { id: 'design', name: 'Design', icon: Palette, order: 4.5 },
+  { id: 'chart', name: messageKey('Charts'), icon: ChartColumn, order: 4.7 },
   { id: 'base64', name: 'Base64', icon: Binary, order: 5 },
   { id: 'security', name: 'Security', icon: Shield, order: 6 },
   { id: 'hacking', name: 'Hacking / Security Testing', icon: Shield, order: 6.5 },
@@ -93,6 +97,8 @@ export const toolGroups: ToolGroup[] = [
 ]
 
 export const tools: ToolDefinition[] = [
+  { id: 'chart.data', group: 'chart', name: messageKey('Chart Studio'), description: messageKey('Edit a data table and see your chart update automatically. Import or export files on your device.'), keywords: ['chart', 'graph', 'plot', 'table', 'grid', 'csv', 'json', 'line', 'bar', 'pie', 'scatter', 'histogram', 'heatmap', 'radar'], icon: ChartColumn, ...createToolLoader(() => import('@renderer/features/tools/chart/ChartStudio')) },
+  { id: 'chart.diagrams', group: 'chart', name: messageKey('Diagram Studio'), description: messageKey('Draw and edit diagrams on a canvas, connect shapes and save local projects.'), keywords: ['diagram', 'canvas', 'shapes', 'mermaid', 'flowchart', 'sequence', 'er', 'class', 'state', 'gantt', 'architecture', 'uml'], icon: Workflow, ...createToolLoader(() => import('@renderer/features/tools/chart/DiagramStudio')) },
   { id: 'hacking.stress', group: 'hacking', name: 'API Stress Test', description: messageKey('Test HTTP load with request, rate and concurrency limits; inspect status and latency'), keywords: ['stress', 'load', 'rps', 'performance', 'api', 'hacking'], icon: Radio, ...createToolLoader(() => import('@renderer/features/tools/hacking/StressTool')) },
   { id: 'hacking.hash', group: 'hacking', name: 'Hash Lab', description: messageKey('Generate hash values or find matching strings in a local candidate set'), keywords: ['hash', 'md5', 'sha256', 'dictionary', 'preimage', 'hacking'], icon: Fingerprint, ...createToolLoader(() => import('@renderer/features/tools/hacking/HashLab')) },
   { id: 'hacking.headers', group: 'hacking', name: 'HTTP Security Headers', description: messageKey('Inspect HTTP security headers for transport, content and framing policies'), keywords: ['headers', 'csp', 'hsts', 'http', 'security', 'hacking'], icon: Shield, ...createToolLoader(() => import('@renderer/features/tools/hacking/HeaderAudit')) },

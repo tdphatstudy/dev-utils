@@ -8,6 +8,7 @@ import { join } from 'path'
 import { stat } from 'fs/promises'
 import { validateFilePath } from './file-hash'
 import { registerFileHashIpc } from './file-hash-ipc'
+import { registerChartProjectIpc } from './chart-project-ipc'
 import { assertTrustedIpc } from './ipc-trust'
 import { lookupDns } from './dns-lookup'
 import { is } from './env'
@@ -195,6 +196,7 @@ function registerIpc(): void {
   })
 
   registerFileHashIpc()
+  registerChartProjectIpc(message => translate(language.state().resolved, message))
 
   ipcMain.handle('file:info', async (event, filePath: string) => {
     assertTrustedIpc(event)

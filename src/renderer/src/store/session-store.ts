@@ -9,6 +9,7 @@ export const NO_HISTORY_TOOLS = new Set([
   'text.logs',
   'security.env',
   'design.color',
+  'chart.data', 'chart.diagrams',
   'text.ocr',
   'security.random',
   'security.keygen',

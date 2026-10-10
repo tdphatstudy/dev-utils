@@ -24,6 +24,8 @@
     "test:ui:i18n": "node tests/i18n-ui.smoke.mjs",
     "test:i18n:coverage": "node scripts/i18n-coverage.mjs",
     "test:ui:release": "node tests/privatebox-drafts-ui.smoke.mjs && node tests/privatebox-media-ui.smoke.mjs && node tests/sql-ui.smoke.mjs",
+    "test:ui:charts": "node tests/diagram-canvas-ui.smoke.mjs && node tests/chart-grid-ui.smoke.mjs && node tests/charts-ui.smoke.mjs && node tests/charts-boundary-ui.smoke.mjs",
+    "test:electron:charts": "node tests/electron-charts.smoke.mjs",
     "test:electron:drafts": "node tests/electron-privatebox-drafts.smoke.mjs",
     "test:electron:security": "node tests/electron-security.smoke.mjs",
     "test:electron:packaged": "node tests/electron-security.smoke.mjs --packaged",
@@ -50,7 +52,8 @@
       "@xmldom/xmldom": "0.9.12",
       "http-cache-semantics": "4.3.0",
       "source-map-js": "1.2.2",
-      "postcss-selector-parser@6": "7.1.6"
+      "postcss-selector-parser@6": "7.1.6",
+      "mermaid>katex": "0.18.2"
     },
     "onlyBuiltDependencies": [
       "electron",
@@ -81,8 +84,10 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.0.4",
+    "echarts": "6.1.0",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.475.0",
+    "mermaid": "11.17.2",
     "node-sql-parser": "^5.4.0",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",

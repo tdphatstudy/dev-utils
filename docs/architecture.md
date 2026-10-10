@@ -14,6 +14,14 @@ Phần lớn xử lý tại máy. HTTP, DNS và kiểm tra TCP có truy cập m�
 chủ động chạy. SSH hiện quản lý key/config và kiểm tra TCP, chưa có terminal SSH
 hay xác thực SSH thực sự.
 
+Charts bổ sung 12 biểu đồ dữ liệu với bảng chỉnh sửa và Diagram Studio có bảng vẽ
+shape/connector trực tiếp. Sáu loại Mermaid nằm trong chế độ source nâng cao.
+Shared domain xác thực model và project; ECharts tải khi có biểu đồ để xem,
+Mermaid tải khi Draw trong chế độ source. Nội dung hai tool không vào
+history/draft/settings; lưu project là thao tác chọn file rõ ràng của người dùng.
+Chi tiết giới hạn, format và kiểm chứng
+nằm trong [Charts](charts-2026-10-09.md).
+
 Đích hiện tại là **desktop Windows/macOS/Linux**, với Electron **44.5.1** và
 macOS tối thiểu **13**. Electron không tự làm cho app
 này chạy trên iOS/Android; muốn thêm mobile cần một host và adapter khác.
@@ -69,6 +77,7 @@ cho từng module, không mặc định tất cả đều chạy được trong 
 | Route, shell, phím tắt, theme | `src/renderer/src/App.tsx`, `layouts/AppShell.tsx` | `main.tsx`, `components/chrome` |
 | Quản lý phím tắt | `src/shared/shortcuts`, `src/renderer/src/shortcuts`, `components/settings/ShortcutSettings.tsx` | Settings, app-store metadata, contextual handlers; [phạm vi và cách kiểm tra](shortcuts.md) |
 | Thêm/sửa tool và tìm kiếm | `src/renderer/src/registry/tools.ts` | `pages/ToolPage.tsx`, `features/tools/<group>` |
+| Charts và sơ đồ kỹ thuật | `src/shared/chart`, `src/shared/chart-diagrams`, `features/tools/chart`, `src/main/chart-project-ipc.ts` | lazy `chart.data` / `chart.diagrams`, editable data table, canvas shape/connector, bounded local projects, advanced Mermaid, SVG/PNG export; named `charts.saveProject` bridge; [phạm vi và kiểm chứng](charts-2026-10-09.md) |
 | Logic xử lý dữ liệu | `src/shared/<domain>` | test cạnh module, UI gọi logic |
 | Settings và recent tools | `src/renderer/src/store/app-store.ts` | Zustand persist/localStorage |
 | Draft/history tạm | `src/renderer/src/store/session-store.ts` | `hooks/useToolDraft.ts` |
@@ -620,7 +629,9 @@ the applied snapshot acknowledged by the main operation. No automatic background
 save/reload is introduced; reopening still restores the live config rather than
 an unsaved draft. Both Start and Apply use the same trusted sender/byte bounds.
 
-Chuẩn AI gồm Markdown + Mermaid trong Git. Không cần package runtime. Hướng dẫn
+Chuẩn tài liệu AI gồm Markdown + Mermaid trong Git, không cần runtime để đọc source.
+Diagram Studio mặc định chỉnh sửa shape/connector trên bảng vẽ SVG; Mermaid runtime
+chỉ tải khi người dùng bấm Draw trong chế độ source nâng cao. Hướng dẫn
 thao tác và các nguồn chính thức nằm trong [AI workflow](ai-workflow.md).
 
 ### Tool readiness và tương tác desktop (2026-10-05)

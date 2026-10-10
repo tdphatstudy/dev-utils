@@ -1,0 +1,68 @@
+.chart-studio {
+  container-type: inline-size;
+}
+
+.chart-input-editor {
+  height: 260px;
+}
+
+.chart-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.chart-studio label,
+.chart-studio input,
+.chart-studio select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chart-studio input[type='checkbox'] {
+  accent-color: var(--mac-accent);
+}
+
+.chart-values {
+  max-height: 160px;
+  overflow: auto;
+}
+
+.chart-preview-surface {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--mac-separator);
+  border-radius: var(--radius-mac-lg, 12px);
+  background: var(--mac-surface);
+}
+
+.diagram-preview {
+  display: block;
+  height: 420px;
+  min-height: 240px;
+  max-height: 55vh;
+  overflow: auto;
+  padding: 20px;
+}
+
+.diagram-preview .diagram-fit {
+  height: 100%;
+}
+
+.diagram-preview .diagram-fit img {
+  height: 100%;
+  object-fit: contain;
+}
+
+.diagram-preview img {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+}
+
+@container (min-width: 760px) {
+  .chart-settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
