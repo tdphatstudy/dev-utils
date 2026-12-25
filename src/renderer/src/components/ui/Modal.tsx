@@ -39,6 +39,9 @@ export function Modal({ open, title, description, children, onClose, busy = fals
           onOpenAutoFocus={(event) => { if (initialFocusRef?.current) { event.preventDefault(); initialFocusRef.current.focus() } }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
+            const focusedLayer = document.activeElement?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')
+            const openerLayer = opener.current?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')
+            if (focusedLayer && focusedLayer !== event.target && focusedLayer !== openerLayer) return
             if (opener.current?.isConnected) opener.current.focus()
           }}
           onPointerDownOutside={(event) => event.preventDefault()}

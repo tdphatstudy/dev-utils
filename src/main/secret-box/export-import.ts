@@ -17,9 +17,14 @@ import { ensureExtension, MAX_MEDIA_BYTES, typeFromName } from '@shared/secret-b
 import { MAX_TEXT_IMPORT_BYTES } from '@shared/secret-box/limits'
 import { readBoundedFile } from '../bounded-read'
 import * as fsOps from './fs-ops'
+import type { UpgradeProgress } from './upgrade'
 import { getAccess, requireAccess, assertAccess, getAccessRevision, assertAccessRevision, getSessionId } from './session'
 import {
   accessVault,
+  boxNeedsPassword,
+  createVaultPassword,
+  isUpgradeable,
+  upgradeVault,
   ensureDefaultSecretBox,
   getActiveEntry,
   getDefaultVaultEntry,
@@ -183,32 +188,50 @@ export async function prepareDefaultBoxForSave(): Promise<{
   boxName: string
   mode: 'device' | 'portable' | null
   hasAccess: boolean
+  needsPassword: boolean
+  needsUpgrade: boolean
   sessionId?: string
 }> {
+  const revision = getAccessRevision()
   const def = await getDefaultVaultEntry()
+  assertAccessRevision(revision)
   if (!def) throw new Error('Default Secret Box missing')
-  const access = getAccess()
-  const hasAccess = !!access && access.rootPath === def.rootPath
-  if (!hasAccess) {
-    await setActiveVault(def.id)
-  }
   const cfg = await readVaultConfig(def.rootPath)
+  const needsPassword = !!cfg && await boxNeedsPassword(def.rootPath, cfg)
+  assertAccessRevision(revision)
   const accessNow = getAccess()
+  const hasAccess = !!accessNow && resolve(accessNow.rootPath) === resolve(def.rootPath)
   return {
     boxId: def.id,
     boxName: def.name,
     mode: cfg?.mode ?? 'device',
-    hasAccess: !!accessNow && accessNow.rootPath === def.rootPath,
-    sessionId: accessNow && accessNow.rootPath === def.rootPath ? getSessionId() : undefined
+    hasAccess,
+    needsPassword,
+    needsUpgrade: !!cfg && isUpgradeable(cfg, needsPassword),
+    sessionId: hasAccess ? getSessionId() : undefined
   }
 }
 
-export async function accessDefaultBox(keyB: string): Promise<void> {
+async function selectDefaultBox(): Promise<void> {
   const revision = getAccessRevision()
   const def = await ensureDefaultSecretBox()
   assertAccessRevision(revision)
   await setActiveVault(def.id)
+}
+
+export async function accessDefaultBox(keyB: string): Promise<void> {
+  await selectDefaultBox()
   await accessVault({ keyB })
+}
+
+export async function createDefaultBoxPassword(keyB: string): Promise<void> {
+  await selectDefaultBox()
+  await createVaultPassword({ keyB })
+}
+
+export async function upgradeDefaultBox(keyB: string, progress?: UpgradeProgress): Promise<void> {
+  await selectDefaultBox()
+  await upgradeVault({ keyB }, progress)
 }
 
 export function suggestSaveName(type: DocType, prefix = 'export'): string {

@@ -23,9 +23,11 @@ import { RELEASE_TOOL_DETAILS_MESSAGES } from './release-tool-details-messages'
 import { RELEASE_SECURITY_TOOL_MESSAGES } from './release-security-tool-messages'
 import { RELEASE_DESIGN_TIME_MESSAGES } from './release-design-time-messages'
 import { RELEASE_STATUS_MESSAGES } from './release-status-messages'
+import { SECRET_BOX_UI_MESSAGES } from './secret-box-ui-messages'
 import { CHART_MESSAGES } from './chart-messages'
 import { DIAGRAM_CANVAS_MESSAGES } from './diagram-canvas-messages'
 import { CHART_GRID_MESSAGES } from './chart-grid-messages'
+import { EDITOR_SEARCH_MESSAGES } from './editor-search-messages'
 import type { LocaleId } from './locales'
 
 // English source messages, followed by zh/es/fr/de/ja/ko/pt/ru/ar/hi/id/vi.
@@ -233,7 +235,7 @@ const rows: readonly (readonly string[])[] = [
   ['Check the units, time zone and format. Unix seconds and milliseconds produce different dates.', '计算前确认单位、时区和格式。不同单位会产生不同日期。', 'Comprueba unidades, zona horaria y formato. Las unidades cambian las fechas.', 'Vérifiez unités, fuseau et format. Les unités peuvent changer les dates.', 'Einheiten, Zeitzone und Format prüfen. Unterschiedliche Einheiten ergeben andere Daten.', '計算前に単位、タイムゾーン、形式を確認します。単位で日時が大きく変わります。', '계산 전에 단위, 시간대, 형식을 확인하세요. 단위에 따라 날짜가 크게 달라집니다.', 'Confira unidades, fuso e formato. Unidades diferentes mudam as datas.', 'Проверьте единицы, часовой пояс и формат. Единицы существенно влияют на даты.', 'تحقق من الوحدات والمنطقة الزمنية والتنسيق قبل الحساب. قد تغيّر الوحدات التواريخ كثيرًا.', 'गणना से पहले इकाई, समय क्षेत्र और फ़ॉर्मैट जाँचें। इकाई बदलने से तारीख बदल सकती है।', 'Periksa satuan, zona waktu, dan format. Satuan berbeda dapat mengubah tanggal.', 'Kiểm tra đơn vị, múi giờ và định dạng trước khi tính. Nhầm giây với mili giây sẽ cho kết quả ngày giờ khác nhau.']
 ]
 
-const allRows = [...rows, ...WORKSPACE_MESSAGES, ...SETTINGS_MESSAGES, ...SHORTCUT_MESSAGES, ...TOOL_MESSAGES, ...ANALYSIS_MESSAGES, ...SECURITY_WORKSPACE_MESSAGES, ...QUICK_MESSAGES, ...PRODUCT_COPY_MESSAGES, ...RELEASE_UTILITY_MESSAGES, ...RELEASE_NETWORK_MESSAGES, ...releaseShellRows, ...RELEASE_PROCESSING_MESSAGES, ...RELEASE_SSH_PORT_MESSAGES, ...RELEASE_LOCALDOMAIN_MESSAGES, ...RELEASE_MOCK_MESSAGES, ...RELEASE_SHELL_DYNAMIC_MESSAGES, ...RELEASE_RECOVERY_MESSAGES, ...RELEASE_ABOUT_MESSAGES, ...RELEASE_VAULT_MESSAGES, ...RELEASE_TEXT_MESSAGES, ...RELEASE_TOOL_DESCRIPTIONS, ...RELEASE_TOOL_DETAILS_MESSAGES, ...RELEASE_SECURITY_TOOL_MESSAGES, ...RELEASE_DESIGN_TIME_MESSAGES, ...RELEASE_STATUS_MESSAGES, ...CHART_MESSAGES, ...DIAGRAM_CANVAS_MESSAGES, ...CHART_GRID_MESSAGES]
+const allRows = [...EDITOR_SEARCH_MESSAGES, ...rows, ...WORKSPACE_MESSAGES, ...SETTINGS_MESSAGES, ...SHORTCUT_MESSAGES, ...TOOL_MESSAGES, ...ANALYSIS_MESSAGES, ...SECURITY_WORKSPACE_MESSAGES, ...QUICK_MESSAGES, ...PRODUCT_COPY_MESSAGES, ...RELEASE_UTILITY_MESSAGES, ...RELEASE_NETWORK_MESSAGES, ...releaseShellRows, ...RELEASE_PROCESSING_MESSAGES, ...RELEASE_SSH_PORT_MESSAGES, ...RELEASE_LOCALDOMAIN_MESSAGES, ...RELEASE_MOCK_MESSAGES, ...RELEASE_SHELL_DYNAMIC_MESSAGES, ...RELEASE_RECOVERY_MESSAGES, ...RELEASE_ABOUT_MESSAGES, ...RELEASE_VAULT_MESSAGES, ...RELEASE_TEXT_MESSAGES, ...RELEASE_TOOL_DESCRIPTIONS, ...RELEASE_TOOL_DETAILS_MESSAGES, ...RELEASE_SECURITY_TOOL_MESSAGES, ...RELEASE_DESIGN_TIME_MESSAGES, ...RELEASE_STATUS_MESSAGES, ...SECRET_BOX_UI_MESSAGES, ...CHART_MESSAGES, ...DIAGRAM_CANVAS_MESSAGES, ...CHART_GRID_MESSAGES]
 export const messages: Readonly<Record<string, Readonly<Partial<Record<LocaleId, string>>>>> = Object.freeze(Object.fromEntries(allRows.map(([source, ...values]) => [source, Object.freeze(Object.fromEntries(TRANSLATION_LOCALES.map((locale, index) => [locale, values[index]])))])))
 export const messageKeys = Object.freeze(allRows.map(row => row[0]))
 export function translate(locale: LocaleId, source: string, values: Readonly<Record<string, string | number>> = {}): string {

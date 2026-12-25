@@ -2,8 +2,7 @@ import { existsSync } from 'fs'
 import { mkdir, readdir } from 'fs/promises'
 import { basename, join, resolve } from 'path'
 import { randomUUID } from 'crypto'
-import { VAULT_CONFIG_VERSION } from '@shared/core/constants'
-import { PUTL_EXT, SCRYPT_PARAMS, VAULT_CONFIG, VAULT_DIR } from '@shared/secret-box/constants'
+import { PUTL_EXT, VAULT_CONFIG, VAULT_DIR } from '@shared/secret-box/constants'
 import { isIgnorableName } from '@shared/secret-box/path-utils'
 import type {
   AccessInput,
@@ -21,7 +20,6 @@ import {
 } from './auth-rate'
 import {
   authError,
-  generateSalt,
   openDoc,
   parseEnvelope
 } from './crypto'
@@ -29,15 +27,19 @@ import {
   listDeviceKeyCandidates,
   loadOrCreateDeviceSecret
 } from './device-secret'
-import { atomicWriteFile, backupFile } from './atomic-write'
+import { atomicWriteFile } from './atomic-write'
 import { clearAccess, getAccess, setAccess, getAccessRevision, assertAccessRevision, getSessionId } from './session'
-import { readMetadata, VaultMetadataError } from './metadata'
+import { readMetadata, readMetadataBytes, parseMetadataBytes, VaultMetadataError } from './metadata'
 import { recoverMetadataAtRoot } from './recovery'
-import { createKeyVerifiersAsync, deriveLayerKeysAsync, verifyKeyVerifiersAsync } from './async-kdf'
+import { ensureMetadataBackup } from './metadata-backup'
+import { createKeyVerifiersAsync } from './async-kdf'
+import { openKeys, sealNewKeys, strongConfig, type LayerKeys } from './vault-keys'
+import { finishPendingUpgrade, upgradeDocuments, type UpgradeProgress } from './upgrade'
 import { readBoundedFile } from '../bounded-read'
 import { readRegistry, inRegistryQueue, readRegistryInternal, writeRegistry, type VaultRegistry, type VaultRegistryEntry } from './registry'
 import { collectLegacyProofPaths } from './legacy-proof'
 import { MAX_ENVELOPE_BYTES } from '@shared/secret-box/limits'
+import { isLongEnough, KEY_TOO_SHORT, PASSWORD_TOO_SHORT } from '@shared/secret-box/password-policy'
 
 export { readRegistry } from './registry'
 
@@ -55,12 +57,37 @@ export async function readVaultConfig(root: string): Promise<VaultConfig | null>
   return readMetadata(root)
 }
 
+/** True only for a box that has neither key verifiers nor any encrypted document. */
+export async function boxNeedsPassword(root: string, config: VaultConfig): Promise<boolean> {
+  if (config.auth) return false
+  // A folder that cannot be scanned is never proof of an unused box; unlocking reports the reason.
+  try { return (await collectLegacyProofPaths(root, 1)).length === 0 }
+  catch { return false }
+}
+
+/** An unused older box needs no upgrade: creating its password already uses the current format. */
+export function isUpgradeable(config: VaultConfig, needsPassword: boolean): boolean {
+  return config.version === 1 && !needsPassword
+}
+
+function assertNewKeys(mode: VaultConfig['mode'], keyA: string | undefined, keyB: string): void {
+  if (mode === 'portable' && !(isLongEnough(keyA ?? '') && isLongEnough(keyB))) throw new Error(KEY_TOO_SHORT)
+  if (!isLongEnough(keyB)) throw new Error(PASSWORD_TOO_SHORT)
+}
+
+/** A missing backup must not block access: the next successful unlock tries again. */
+async function protectMetadata(root: string, config: VaultConfig, check: () => void): Promise<void> {
+  try { await ensureMetadataBackup(root, config, check) }
+  catch (e) { console.warn('[DevFusion] Could not refresh vault.json.bak:', e instanceof Error ? e.message : 'unknown error') }
+}
+
 async function toListItems(reg: VaultRegistry): Promise<VaultListItem[]> {
   const items: VaultListItem[] = []
   for (const v of reg.vaults) {
     let config: VaultConfig | null = null
     let metadataError: string | undefined
     let metadataBackupPath: string | undefined
+    let needsPassword = false
     try {
       config = await readVaultConfig(v.rootPath)
       if (!config) metadataError = new VaultMetadataError('MISSING', vaultConfigPath(v.rootPath), 'Restore the original metadata or its backup before unlocking.').message
@@ -74,6 +101,7 @@ async function toListItems(reg: VaultRegistry): Promise<VaultListItem[]> {
         if (backup) { config = backup; metadataBackupPath = `${vaultConfigPath(v.rootPath)}.bak` }
       } catch { /* An invalid backup is not a recovery candidate. */ }
     }
+    if (config && !metadataError) needsPassword = await boxNeedsPassword(v.rootPath, config)
     items.push({
       id: v.id,
       name: v.name,
@@ -81,7 +109,9 @@ async function toListItems(reg: VaultRegistry): Promise<VaultListItem[]> {
       mode: config?.mode ?? null,
       createdAt: v.createdAt,
       isDefault: !!v.isDefault,
-      metadataError, metadataBackupPath
+      metadataError, metadataBackupPath,
+      needsPassword,
+      needsUpgrade: !!config && !metadataError && isUpgradeable(config, needsPassword)
     })
   }
   return items
@@ -144,38 +174,23 @@ async function setupVaultInternal(input: SetupInput): Promise<void> {
   } else if (!input.keyB.trim()) {
     throw new Error('Password is required')
   }
+  assertNewKeys(input.mode, input.keyA, input.keyB)
 
-  const salt = generateSalt()
   let keyA = input.keyA
   if (input.mode === 'device') {
     keyA = await loadOrCreateDeviceSecret()
   }
   assertAccessRevision(revision)
 
-  const keys = await deriveLayerKeysAsync(keyA, input.keyB, salt)
+  const { config, keys } = await sealNewKeys(strongConfig(input.mode), keyA, input.keyB)
   let transferred = false
   try {
     assertAccessRevision(revision)
-    const auth = await createKeyVerifiersAsync(keys.keyA, keys.keyB)
-    assertAccessRevision(revision)
-    const config: VaultConfig = {
-      version: VAULT_CONFIG_VERSION,
-      mode: input.mode,
-      kdf: 'scrypt',
-      kdfParams: {
-        N: SCRYPT_PARAMS.N,
-        r: SCRYPT_PARAMS.r,
-        p: SCRYPT_PARAMS.p,
-        keyLen: SCRYPT_PARAMS.keyLen
-      },
-      salt: salt.toString('base64'),
-      createdAt: new Date().toISOString(),
-      auth
-    }
 
     await mkdir(join(root, VAULT_DIR), { recursive: true })
     assertAccessRevision(revision)
     await atomicWriteFile(vaultConfigPath(root), JSON.stringify(config, null, 2), 'utf8', undefined, () => assertAccessRevision(revision))
+    await protectMetadata(root, config, () => assertAccessRevision(revision))
     assertAccessRevision(revision)
 
     const existing = reg.vaults.find((v) => resolve(v.rootPath) === root)
@@ -228,15 +243,31 @@ async function canDecryptSamplePutls(
   return true
 }
 
-async function writeConfig(root: string, config: VaultConfig, beforeCommit?: () => void): Promise<void> {
+async function writeConfig(root: string, config: VaultConfig, beforeCommit: () => void): Promise<void> {
   await mkdir(join(root, VAULT_DIR), { recursive: true })
   const path = vaultConfigPath(root)
-  await backupFile(path, '.bak')
-  beforeCommit?.()
+  beforeCommit()
   await atomicWriteFile(path, JSON.stringify(config, null, 2), 'utf8', undefined, beforeCommit)
 }
 
-export async function accessVault(input: AccessInput): Promise<void> {
+/** Unlock with existing keys. Never sets a password. */
+export function accessVault(input: AccessInput): Promise<void> {
+  return openSession(input, 'unlock')
+}
+
+/** Set the first password of an unused box, then open it. Refuses a box that already has one. */
+export function createVaultPassword(input: AccessInput): Promise<void> {
+  return openSession(input, 'create')
+}
+
+/** Unlock a version 1 box and re-encrypt it with the current format before opening it. */
+export function upgradeVault(input: AccessInput, progress: UpgradeProgress = () => {}): Promise<void> {
+  clearAccess() // No session may write to the box while its files are replaced.
+  return openSession(input, 'upgrade', progress)
+}
+
+async function openSession(input: AccessInput, purpose: 'unlock' | 'create' | 'upgrade', progress: UpgradeProgress = () => {}): Promise<void> {
+  const create = purpose === 'create'
   const revision = getAccessRevision()
   const active = await getActiveEntry()
   assertAccessRevision(revision)
@@ -249,13 +280,29 @@ export async function accessVault(input: AccessInput): Promise<void> {
   await assertNotLocked(root)
   assertAccessRevision(revision)
 
-  let config = await readVaultConfig(root)
+  await finishPendingUpgrade(root)
   assertAccessRevision(revision)
-  if (!config) throw new Error('Vault metadata missing')
+  const metadata = await readMetadataBytes(root)
+  assertAccessRevision(revision)
+  if (!metadata) throw new Error('Vault metadata missing')
+  let config = parseMetadataBytes(metadata, vaultConfigPath(root))
 
   if (!input.keyB.trim()) throw new Error('Key B / password is required')
 
-  const salt = Buffer.from(config.salt, 'base64')
+  const hasAuth = !!config.auth
+  const proofPaths = hasAuth ? [] : await collectLegacyProofPaths(root, 5, () => assertAccessRevision(revision))
+  const hasFiles = proofPaths.length > 0
+  assertAccessRevision(revision)
+  const unused = !hasAuth && !hasFiles
+  if (unused && !create) throw authError('PASSWORD_NOT_SET', 'PASSWORD_NOT_SET: This box has no password yet. Create one before opening it.')
+  if (create) {
+    if (!unused) throw authError('PASSWORD_ALREADY_SET', 'PASSWORD_ALREADY_SET: This box already has a password. Enter it to continue.')
+    assertNewKeys(config.mode, input.keyA, input.keyB)
+  }
+
+  if (config.version === 2 && !hasAuth && hasFiles) {
+    throw new VaultMetadataError('CORRUPT', vaultConfigPath(root), 'The stored box keys are missing although the box contains documents. Restore vault.json from your backup.')
+  }
 
   let keyAList: string[] = []
   if (config.mode === 'device') {
@@ -267,45 +314,18 @@ export async function accessVault(input: AccessInput): Promise<void> {
     keyAList = [keyA]
   }
 
-  const hasAuth = !!(config.auth?.hashA && config.auth?.hashB)
-  const proofPaths = hasAuth ? [] : await collectLegacyProofPaths(root, 5, () => assertAccessRevision(revision))
-  const hasFiles = proofPaths.length > 0
-  assertAccessRevision(revision)
-
-  let accepted: { keyA: Buffer; keyB: Buffer } | null = null
+  let accepted: LayerKeys | null = null
   let transferred = false
   try {
-    for (const keyAStr of keyAList) {
-      const keys = await deriveLayerKeysAsync(keyAStr, input.keyB, salt)
-      let keep = false
-      try {
-        assertAccessRevision(revision)
-        if (hasAuth) {
-          const verified = await verifyKeyVerifiersAsync(keys.keyA, keys.keyB, config.auth!)
-          assertAccessRevision(revision)
-          if (verified) {
-            accepted = keys
-            keep = true
-            break
-          }
-          continue
-        }
-
-        // Legacy vault without verifiers — prove by decrypting existing .putl files
-        if (hasFiles) {
-          if (await canDecryptSamplePutls(proofPaths, keys.keyA, keys.keyB)) {
-            accepted = keys
-            keep = true
-            break
-          }
-          continue
-        }
-
-        // Empty legacy vault: bind first successful password (one-time migration)
-        accepted = keys
-        keep = true
-        break
-      } finally { if (!keep) { keys.keyA.fill(0); keys.keyB.fill(0) } }
+    let matchedKeyA = ''
+    if (unused) {
+      // No document exists, so an older unused box can start directly on the current format.
+      const created = await sealNewKeys(strongConfig(config.mode, config.salt, config.createdAt), keyAList[0], input.keyB)
+      accepted = created.keys
+      config = created.config
+    } else {
+      const opened = await openKeys(config, keyAList, input.keyB, (keys) => canDecryptSamplePutls(proofPaths, keys.keyA, keys.keyB), () => assertAccessRevision(revision))
+      if (opened) { accepted = { keyA: opened.keyA, keyB: opened.keyB }; matchedKeyA = opened.matchedKeyA }
     }
 
     assertAccessRevision(revision)
@@ -321,13 +341,21 @@ export async function accessVault(input: AccessInput): Promise<void> {
     assertAccessRevision(revision)
     if (stillActive?.id !== active.id || resolve(stillActive.rootPath) !== root) throw authError('SESSION_CHANGED', 'SESSION_CHANGED: Selected box changed while signing in. Retry in the selected box.')
 
-    if (!hasAuth) {
-      config = {
-        ...config,
-        auth: await createKeyVerifiersAsync(accepted.keyA, accepted.keyB)
-      }
+    if (purpose === 'upgrade' && config.version === 1) {
+      const next = await sealNewKeys(strongConfig(config.mode, config.salt, config.createdAt), matchedKeyA, input.keyB)
+      try {
+        assertAccessRevision(revision)
+        await upgradeDocuments({ root, mode: config.mode, config: next.config, previous: metadata, oldKeys: accepted, newKeys: next.keys, check: () => assertAccessRevision(revision), progress })
+      } catch (e) { next.keys.keyA.fill(0); next.keys.keyB.fill(0); throw e }
+      accepted.keyA.fill(0); accepted.keyB.fill(0)
+      accepted = next.keys
+      config = next.config
+    } else if (!hasAuth) {
+      if (config.version === 1) config = { ...config, auth: await createKeyVerifiersAsync(accepted.keyA, accepted.keyB) }
       await writeConfig(root, config, () => assertAccessRevision(revision))
     }
+    await protectMetadata(root, config, () => assertAccessRevision(revision))
+    assertAccessRevision(revision)
 
     await clearAuthFailures(root)
     assertAccessRevision(revision)
@@ -473,20 +501,7 @@ async function ensureDefaultSecretBoxInternal(): Promise<VaultListItem> {
       throw new VaultMetadataError('MISSING', vaultConfigPath(root), 'This folder already contains data or metadata remnants. Restore the original vault.json; a new salt would make existing encrypted documents unreadable.')
     }
     await loadOrCreateDeviceSecret()
-    const salt = generateSalt()
-    config = {
-      version: VAULT_CONFIG_VERSION,
-      mode: 'device',
-      kdf: 'scrypt',
-      kdfParams: {
-        N: SCRYPT_PARAMS.N,
-        r: SCRYPT_PARAMS.r,
-        p: SCRYPT_PARAMS.p,
-        keyLen: SCRYPT_PARAMS.keyLen
-      },
-      salt: salt.toString('base64'),
-      createdAt: new Date().toISOString()
-    }
+    config = strongConfig('device')
     await mkdir(join(root, VAULT_DIR), { recursive: true })
     await atomicWriteFile(vaultConfigPath(root), JSON.stringify(config, null, 2), 'utf8')
     await mkdir(join(root, 'keep'), { recursive: true })

@@ -34,3 +34,18 @@ it('rejects missing bytecode, missing helpers and accidental source/signing arti
   await rm(join(root, 'out/main/helpers/ocr-helper.js'))
   await expect(requireProtectedBuild(root, 'win32', 'x64', '44.5.1')).rejects.toThrow()
 })
+
+it('rejects nested unprotected main code, environment secrets and backup/signing files before packaging', async () => {
+  const root = await fixture()
+  for (const name of ['main/services/license.js', 'main/helpers/extra.js', 'renderer/.env', 'renderer/.env.production', 'renderer/assets/editor.js.bak', 'renderer/assets/issuer.p8', 'preload/old/index.cjs']) {
+    // Preload JavaScript is intentionally sandboxed and is not bytecode-only.
+    const path = join(root, 'out', name)
+    await mkdir(join(path, '..'), { recursive: true })
+    await writeFile(path, 'fixture')
+    if (name.startsWith('preload/')) await expect(requireProtectedBuild(root, 'win32', 'x64', '44.5.1')).resolves.toBeUndefined()
+    else await expect(requireProtectedBuild(root, 'win32', 'x64', '44.5.1')).rejects.toThrow(/unprotected main|source backups/)
+    await rm(path)
+  }
+  await mkdir(join(root, 'out/renderer/.git'))
+  await expect(requireProtectedBuild(root, 'win32', 'x64', '44.5.1')).rejects.toThrow(/source backups/)
+})

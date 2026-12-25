@@ -14,6 +14,8 @@ import { IpcTaskPool } from '../ipc-task-pool'
 
 import {
   accessVault,
+  createVaultPassword,
+  upgradeVault,
   clearVaultAccess,
   ensureDefaultSecretBox,
   getStatus,
@@ -27,7 +29,8 @@ import {
 } from './vault'
 
 const dataChannels = new Set(['privateBox:list', 'privateBox:listFolders', 'privateBox:mkdir', 'privateBox:createFile', 'privateBox:readFile', 'privateBox:writeFile', 'privateBox:rename', 'privateBox:remove', 'privateBox:exportPlain', 'privateBox:exportToDisk', 'privateBox:importPlain', 'privateBox:importFromDisk', 'privateBox:saveDocument', 'privateBox:listKeepNotes'])
-const authChannels = new Set(['privateBox:access', 'privateBox:accessDefault', 'privateBox:setup', 'privateBox:recoverMetadata'])
+const sessionChannels = new Set(['privateBox:access', 'privateBox:accessDefault', 'privateBox:createPassword', 'privateBox:createDefaultPassword', 'privateBox:upgrade', 'privateBox:upgradeDefault'])
+const authChannels = new Set([...sessionChannels, 'privateBox:setup', 'privateBox:recoverMetadata'])
 let authenticating = false
 const tasks = new IpcTaskPool(4, 'Too many box operations are running. Wait for completion and retry.')
 
@@ -37,7 +40,7 @@ function validateBoxPayload(channel: string, value: unknown): void {
   }
   if (['privateBox:getStatus', 'privateBox:ensureDefault', 'privateBox:pickEmptyFolder', 'privateBox:pickVaultFolder', 'privateBox:clearAccess', 'privateBox:prepareDefaultForSave'].includes(channel)) return
   if (['privateBox:setActive', 'privateBox:removeFromList'].includes(channel)) { text(value, 'box id'); return }
-  if (channel === 'privateBox:accessDefault') { text(value, 'password', 8192); return }
+  if (['privateBox:accessDefault', 'privateBox:createDefaultPassword', 'privateBox:upgradeDefault'].includes(channel)) { text(value, 'password', 8192); return }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid box request.')
   const request = value as Record<string, unknown>
   if (dataChannels.has(channel)) {
@@ -47,7 +50,7 @@ function validateBoxPayload(channel: string, value: unknown): void {
   if (['privateBox:list', 'privateBox:mkdir', 'privateBox:readFile', 'privateBox:remove', 'privateBox:exportPlain', 'privateBox:exportToDisk'].includes(channel)) { text(request.relativePath, 'path'); return }
   if (channel === 'privateBox:listKeepNotes' && request.cursor !== undefined) text(request.cursor, 'cursor')
   const required: Record<string, string[]> = {
-    'privateBox:setup': ['rootPath', 'keyA', 'keyB'], 'privateBox:access': ['keyB'], 'privateBox:recoverMetadata': ['boxId', 'keyB'],
+    'privateBox:setup': ['rootPath', 'keyA', 'keyB'], 'privateBox:access': ['keyB'], 'privateBox:createPassword': ['keyB'], 'privateBox:upgrade': ['keyB'], 'privateBox:recoverMetadata': ['boxId', 'keyB'],
     'privateBox:renameVault': ['id', 'name'], 'privateBox:createFile': ['relativeDir', 'name'],
     'privateBox:writeFile': ['relativePath', 'content'], 'privateBox:rename': ['relativePath', 'newName'],
     'privateBox:saveDocument': ['name', 'content'], 'privateBox:importPlain': ['name', 'content']
@@ -74,9 +77,14 @@ function handleBox(channel: string, listener: Parameters<typeof ipcMain.handle>[
       const result = await (channel === 'privateBox:clearAccess' ? listener(event, payload) : tasks.run(() => listener(event, payload)))
       if (dataChannels.has(channel)) assertSessionId(token, event.sender.id)
       if (auth) bindSessionOwner(event.sender.id)
-      return ['privateBox:access', 'privateBox:accessDefault'].includes(channel) ? getSessionId() : result
+      return sessionChannels.has(channel) ? getSessionId() : result
     } finally { if (auth) authenticating = false }
   })
+}
+
+/** File counts only; names and content never leave the main process this way. */
+function reportProgress(sender: Electron.WebContents): (done: number, total: number) => void {
+  return (done, total) => { try { if (!sender.isDestroyed()) sender.send('privateBox:upgradeProgress', { done, total }) } catch { /* Closing window; the upgrade itself continues. */ } }
 }
 
 export function registerSecretBoxIpc(): void {
@@ -119,6 +127,14 @@ export function registerSecretBoxIpc(): void {
 
   handleBox('privateBox:access', async (_e, input: AccessInput) => {
     await accessVault(input)
+  })
+
+  handleBox('privateBox:createPassword', async (_e, input: AccessInput) => {
+    await createVaultPassword(input)
+  })
+
+  handleBox('privateBox:upgrade', async (event, input: AccessInput) => {
+    await upgradeVault(input, reportProgress(event.sender))
   })
 
   handleBox('privateBox:recoverMetadata', async (_e, input: RecoverMetadataInput) => recoverVaultMetadata(input))
@@ -215,6 +231,14 @@ export function registerSecretBoxIpc(): void {
 
   handleBox('privateBox:accessDefault', async (_e, keyB: string) => {
     await exportImport.accessDefaultBox(keyB)
+  })
+
+  handleBox('privateBox:createDefaultPassword', async (_e, keyB: string) => {
+    await exportImport.createDefaultBoxPassword(keyB)
+  })
+
+  handleBox('privateBox:upgradeDefault', async (event, keyB: string) => {
+    await exportImport.upgradeDefaultBox(keyB, reportProgress(event.sender))
   })
   handleBox('privateBox:listKeepNotes', async (_e, payload: { cursor?: string }) => fsOps.listKeepNotes(KEEP_FOLDER, payload.cursor))
 }

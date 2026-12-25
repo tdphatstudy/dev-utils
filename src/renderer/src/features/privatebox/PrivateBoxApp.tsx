@@ -1,6 +1,7 @@
 import { t as uiText, useI18n as useUiLocale } from '@renderer/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { VaultStatus, RecoverMetadataResult } from '@shared/secret-box/types'
+import { isPasswordAlreadySetError, isPasswordNotSetError } from '@shared/secret-box/access-errors'
 import { CopyButton } from '@renderer/components/ui/CopyButton'
 import { SetupWizard } from './SetupWizard'
 import { DesktopLogin } from './DesktopLogin'
@@ -103,7 +104,17 @@ export default function PrivateBoxApp(): JSX.Element {
           await refresh()
         }}
         onAccess={async (input) => {
-          await window.devutils.privateBox.access(input)
+          try { await window.devutils.privateBox.access(input) }
+          catch (e) { if (isPasswordNotSetError(e)) await refresh(); throw e }
+          await refresh()
+        }}
+        onCreatePassword={async (input) => {
+          try { await window.devutils.privateBox.createPassword(input) }
+          catch (e) { if (isPasswordAlreadySetError(e)) await refresh(); throw e }
+          await refresh()
+        }}
+        onUpgrade={async (input) => {
+          await window.devutils.privateBox.upgrade(input)
           await refresh()
         }}
         onRecover={async (input) => {

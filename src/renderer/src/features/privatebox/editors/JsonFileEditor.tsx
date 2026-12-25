@@ -91,17 +91,18 @@ export function JsonFileEditor({ value, onChange, className }: Props): JSX.Eleme
       </div>
 
       <div
+        data-view={view}
         className={cn(
-          'grid min-h-0 flex-1 gap-2 p-2',
-          view === 'split' ? 'grid-cols-2' : 'grid-cols-1'
+          'secret-box-json-panes grid min-h-0 flex-1 gap-px bg-mac-separator',
+          view !== 'split' && 'grid-cols-1'
         )}
       >
         {(view === 'edit' || view === 'split') && (
-          <CodeEditor value={value} onChange={onChange} language="json" className="min-h-0" />
+          <CodeEditor value={value} onChange={onChange} language="json" className="secret-box-code-pane min-h-0" />
         )}
         {(view === 'tree' || view === 'split') &&
           (treeData !== null ? (
-            <TreeView data={treeData} className="min-h-0" />
+            <TreeView data={treeData} className="secret-box-tree-pane min-h-0 bg-mac-surface" />
           ) : (
             <div className="flex items-center justify-center rounded-mac-lg border border-dashed border-mac-separator text-[12px] text-mac-label-tertiary">{uiText('Fix JSON to show tree')}{' '}</div>
           ))}

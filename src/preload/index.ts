@@ -263,6 +263,17 @@ const api = {
       ipcRenderer.invoke('privateBox:pickVaultFolder'),
     setup: (input: SetupInput): Promise<void> => ipcRenderer.invoke('privateBox:setup', input),
     access: (input: AccessInput): Promise<string> => ipcRenderer.invoke('privateBox:access', input),
+    /** Set the first password of an unused box. Refused when the box already has one. */
+    createPassword: (input: AccessInput): Promise<string> => ipcRenderer.invoke('privateBox:createPassword', input),
+    /** Unlock an older box and re-encrypt it with the current format. clearAccess cancels it before the switch. */
+    upgrade: (input: AccessInput): Promise<string> => ipcRenderer.invoke('privateBox:upgrade', input),
+    onUpgradeProgress: (callback: (done: number, total: number) => void): (() => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, value: { done?: unknown; total?: unknown } | null): void => {
+        if (typeof value?.done === 'number' && typeof value.total === 'number') callback(value.done, value.total)
+      }
+      ipcRenderer.on('privateBox:upgradeProgress', listener)
+      return () => { ipcRenderer.removeListener('privateBox:upgradeProgress', listener) }
+    },
     recoverMetadata: (input: RecoverMetadataInput): Promise<RecoverMetadataResult> => ipcRenderer.invoke('privateBox:recoverMetadata', input),
     clearAccess: (): Promise<void> => ipcRenderer.invoke('privateBox:clearAccess'),
     setActive: (id: string): Promise<void> => ipcRenderer.invoke('privateBox:setActive', id),
@@ -304,10 +315,16 @@ const api = {
       boxName: string
       mode: 'device' | 'portable' | null
       hasAccess: boolean
+      needsPassword: boolean
+      needsUpgrade: boolean
       sessionId?: string
     }> => ipcRenderer.invoke('privateBox:prepareDefaultForSave'),
     accessDefault: (keyB: string): Promise<string> =>
       ipcRenderer.invoke('privateBox:accessDefault', keyB),
+    createDefaultPassword: (keyB: string): Promise<string> =>
+      ipcRenderer.invoke('privateBox:createDefaultPassword', keyB),
+    upgradeDefault: (keyB: string): Promise<string> =>
+      ipcRenderer.invoke('privateBox:upgradeDefault', keyB),
     listKeepNotes: (sessionId: string, cursor?: string): Promise<KeepNotesPage> =>
       ipcRenderer.invoke('privateBox:listKeepNotes', { sessionId, cursor })
   }

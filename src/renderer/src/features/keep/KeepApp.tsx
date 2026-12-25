@@ -21,7 +21,11 @@ import {
   type KeepNote
 } from '@shared/secret-box/keep-note'
 import { cn } from '@renderer/lib/utils'
-import { isVaultAccessError } from '@shared/secret-box/access-errors'
+import { isPasswordAlreadySetError, isPasswordNotSetError, isVaultAccessError } from '@shared/secret-box/access-errors'
+import { newPasswordProblem } from '@shared/secret-box/password-policy'
+import { NewPasswordFields } from '@renderer/features/secret-box/NewPasswordFields'
+import { UpgradeOption } from '@renderer/features/secret-box/UpgradeOption'
+import { interfaceErrorMessage } from '@shared/i18n/error-message'
 import { Modal } from '@renderer/components/ui/Modal'
 import { useUnsavedChanges } from '@renderer/hooks/useUnsavedChanges'
 import { useVaultDraftRecovery } from '@renderer/hooks/useVaultDraftRecovery'
@@ -55,6 +59,7 @@ export default function KeepApp(): JSX.Element {
   useUiLocale()
   const desktop = !!window.devutils?.privateBox
   const inventoryVersion = useRef(0)
+  const lifecycleVersion = useRef(0)
   const mounted = useRef(false)
   const addNoteButton = useRef<HTMLButtonElement>(null)
   const focusAfterDelete = useRef<DeleteTarget | null>(null)
@@ -62,11 +67,16 @@ export default function KeepApp(): JSX.Element {
   const sessionId = useRef('')
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const mutating = useRef(false)
+  const authenticating = useRef(false)
   const [saving, setSaving] = useState(false)
   const [unreadable, setUnreadable] = useState<string[]>([])
   const [ready, setReady] = useState(false)
   const [hasAccess, setHasAccess] = useState(false)
   const [keyB, setKeyB] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [needsPassword, setNeedsPassword] = useState(false)
+  const [needsUpgrade, setNeedsUpgrade] = useState(false)
+  const [upgrade, setUpgrade] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [cards, setCards] = useState<NoteCard[]>([])
@@ -127,7 +137,7 @@ export default function KeepApp(): JSX.Element {
       sessionId.current = ''; setNextCursor(null)
       setHasAccess(false)
       setCards([]); setUnreadable([]); setEditing(null); setDraft(emptyKeepNote())
-      setCreating(false); setComposer(emptyKeepNote()); setKeyB('')
+      setCreating(false); setComposer(emptyKeepNote()); setKeyB(''); setConfirmation('')
       setDeleteTarget(null); setDeleteError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not sign out. Try again.')
@@ -135,67 +145,87 @@ export default function KeepApp(): JSX.Element {
     } finally { setSigningOut(false) }
   }
 
-  const unlock = useCallback(async (password: string): Promise<void> => {
+  const unlock = useCallback(async (password: string, purpose: 'unlock' | 'create' | 'upgrade' = 'unlock'): Promise<void> => {
     if (!desktop || mutating.current || !password.trim()) return
+    const version = lifecycleVersion.current
+    const isCurrent = (): boolean => mounted.current && version === lifecycleVersion.current
     mutating.current = true
     setBusy(true)
     setError(null)
     try {
       const box = await window.devutils.privateBox.ensureDefault()
+      if (!isCurrent()) return
       defaultBoxId.current = box.id
-      sessionId.current = await window.devutils.privateBox.accessDefault(password)
+      authenticating.current = true
+      const { accessDefault, createDefaultPassword, upgradeDefault } = window.devutils.privateBox
+      const nextSession = await (purpose === 'create' ? createDefaultPassword : purpose === 'upgrade' ? upgradeDefault : accessDefault)(password)
+      if (!isCurrent()) return
+      sessionId.current = nextSession
       setHasAccess(true)
-      setKeyB('')
+      setKeyB(''); setConfirmation(''); setNeedsPassword(false)
+      if (purpose === 'upgrade') { setNeedsUpgrade(false); setUpgrade(false) }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not unlock')
+      if (!isCurrent()) return
       setHasAccess(false)
+      if (isPasswordNotSetError(e)) { setConfirmation(''); setNeedsPassword(true); return }
+      if (isPasswordAlreadySetError(e)) {
+        setKeyB(''); setConfirmation(''); setNeedsPassword(false)
+        setError('This box already has a password. Enter it to continue.')
+        return
+      }
+      if (purpose === 'upgrade' && isNeedsAccess(e)) { setError('The upgrade was stopped. No data was lost. Sign in again.'); return }
+      setError(isNeedsAccess(e) ? 'The box session changed. Enter your password to open Keep again.' : interfaceErrorMessage(e, 'Could not unlock'))
     } finally {
+      authenticating.current = false
       mutating.current = false
-      setBusy(false)
+      if (isCurrent()) setBusy(false)
     }
   }, [desktop])
 
-  const bootstrap = useCallback(async (): Promise<void> => {
+  const bootstrap = useCallback(async (version: number): Promise<void> => {
+    const isCurrent = (): boolean => mounted.current && version === lifecycleVersion.current
+    if (!isCurrent()) return
     setBusy(true)
     setError(null)
     try {
       if (!desktop) throw new Error('Keep requires the desktop app.')
-      await window.devutils.privateBox.ensureDefault()
       const prep = await window.devutils.privateBox.prepareDefaultForSave()
+      if (!isCurrent()) return
       defaultBoxId.current = prep.boxId
       sessionId.current = prep.sessionId ?? ''
+      setNeedsPassword(!prep.hasAccess && prep.needsPassword)
+      setNeedsUpgrade(!prep.hasAccess && prep.needsUpgrade)
       if (prep.hasAccess) {
         setHasAccess(true)
       } else {
         setHasAccess(false)
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to open Keep')
+      if (!isCurrent()) return
+      setError(isNeedsAccess(e) ? 'The box session changed. Enter your password to open Keep again.' : interfaceErrorMessage(e, 'Failed to open Keep'))
     } finally {
-      setBusy(false)
-      setReady(true)
+      if (isCurrent()) { setBusy(false); setReady(true) }
     }
   }, [desktop])
 
   const loadNotes = useCallback(async (cursor?: string): Promise<void> => {
     if (!hasAccess) return
     const version = ++inventoryVersion.current
+    const token = sessionId.current
+    const isCurrent = (): boolean => mounted.current && version === inventoryVersion.current && token === sessionId.current
     setBusy(true)
     setError(null)
     try {
-      try {
-        await window.devutils.privateBox.mkdir(KEEP_FOLDER, sessionId.current)
-      } catch {
-        /* exists */
-      }
-      const page = await window.devutils.privateBox.listKeepNotes(sessionId.current, cursor)
+      await window.devutils.privateBox.mkdir(KEEP_FOLDER, token)
+      if (!isCurrent()) return
+      const page = await window.devutils.privateBox.listKeepNotes(token, cursor)
       const loaded = page.notes.map(cardFor)
-      if (version !== inventoryVersion.current) return
+      if (!isCurrent()) return
       setCards((previous) => sortedCards(cursor ? [...previous.filter((card) => !loaded.some((next) => next.doc.id === card.doc.id)), ...loaded] : loaded))
       setUnreadable((previous) => cursor ? [...previous, ...page.unreadable] : page.unreadable)
       setNextCursor(page.nextCursor)
     } catch (e) {
-      if (version !== inventoryVersion.current) return
+      if (!isCurrent()) return
       if (!cursor) { setCards([]); setUnreadable([]) }
       if (isNeedsAccess(e)) {
         setCards([]); setUnreadable([]); sessionId.current = ''
@@ -204,18 +234,21 @@ export default function KeepApp(): JSX.Element {
         setError(e instanceof Error ? e.message : 'Failed to load notes')
       }
     } finally {
-      if (version === inventoryVersion.current) setBusy(false)
+      if (mounted.current && version === inventoryVersion.current) setBusy(false)
     }
   }, [hasAccess])
 
   useEffect(() => {
+    const version = ++lifecycleVersion.current
     mounted.current = true
-    void bootstrap()
+    void Promise.resolve().then(() => bootstrap(version))
     return () => {
+      const shouldClear = Boolean(sessionId.current) || authenticating.current
       mounted.current = false
+      lifecycleVersion.current++
       inventoryVersion.current++
       sessionId.current = ''
-      void window.devutils?.privateBox?.clearAccess()
+      if (shouldClear) void window.devutils?.privateBox?.clearAccess().catch(() => {})
     }
   }, [bootstrap])
 
@@ -354,6 +387,9 @@ export default function KeepApp(): JSX.Element {
   }
 
   if (!hasAccess) {
+    const problem = newPasswordProblem(keyB, confirmation)
+    const create = (): void => { if (!busy && !problem) void unlock(keyB, 'create') }
+    const open = (): void => { if (!busy && keyB.trim()) void unlock(keyB, needsUpgrade && upgrade ? 'upgrade' : 'unlock') }
     return (
       <div className="flex h-full flex-col items-center overflow-auto bg-mac-bg px-6 py-6">
         <div className="my-auto w-full max-w-sm shrink-0 rounded-2xl border border-mac-separator bg-mac-surface p-6 shadow-mac-lg">
@@ -366,6 +402,17 @@ export default function KeepApp(): JSX.Element {
               <p className="text-[12px] text-mac-label-secondary">{uiText('Encrypted notes · Default Secret Box')}</p>
             </div>
           </div>
+          {needsPassword ? <>
+            <h2 className="mb-1 text-[14px] font-semibold text-mac-label">{uiText('Create a password for this box')}</h2>
+            <p className="mb-3 text-[12px] leading-relaxed text-mac-label-secondary">{uiText('This box has no password yet. Keep, Save to Box and Private Box will all use the password you create here.')}</p>
+            <NewPasswordFields
+              label={uiText('Password')} confirmLabel={uiText('Confirm password')}
+              value={keyB} confirmation={confirmation} problem={problem}
+              onChange={setKeyB} onConfirmationChange={setConfirmation} onSubmit={create}
+              disabled={!desktop || busy} autoFocus
+            />
+            <p className="mt-3 text-[12px] leading-relaxed text-mac-warning">{uiText('Use at least 8 characters and store the password safely. If you forget it, the data in this box cannot be recovered.')}</p>
+          </> : <>
           <p className="mb-3 text-[12px] leading-relaxed text-mac-label-secondary">{uiText('Notes are sealed in your local Default Secret Box. Device key is automatic; enter your password (key B) to open.')}{' '}</p>
           <input
             type="password"
@@ -376,19 +423,21 @@ export default function KeepApp(): JSX.Element {
             value={keyB}
             onChange={(e) => setKeyB(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') { e.preventDefault(); if (!busy && keyB.trim()) void unlock(keyB) }
+              if (e.key === 'Enter') { e.preventDefault(); open() }
             }}
             autoFocus
             autoComplete="off"
           />
-          {error && <p role="alert" className="mt-2 break-words text-[12px] text-mac-danger">{error}</p>}
+          {needsUpgrade && <div className="mt-3"><UpgradeOption checked={upgrade} busy={busy} onChange={setUpgrade} onCancel={() => { void window.devutils.privateBox.clearAccess().catch(() => {}) }} /></div>}
+          </>}
+          {error && <p role="alert" className="mt-2 break-words text-[12px] text-mac-danger">{uiText(error)}</p>}
           <button
             type="button"
-            disabled={!desktop || busy || !keyB.trim()}
+            disabled={!desktop || busy || (needsPassword ? !!problem : !keyB.trim())}
             className="mac-btn-primary mt-4 w-full"
-            onClick={() => void unlock(keyB)}
+            onClick={needsPassword ? create : open}
           >
-            {busy ? uiText('Unlocking…') : uiText('Open Keep')}
+            {needsPassword ? busy ? uiText('Creating…') : uiText('Create password') : busy ? uiText('Unlocking…') : needsUpgrade && upgrade ? uiText('Upgrade & open') : uiText('Open Keep')}
           </button>
         </div>
       </div>

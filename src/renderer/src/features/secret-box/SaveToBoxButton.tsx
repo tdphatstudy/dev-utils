@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { HardDrive } from 'lucide-react'
 import type { DocType } from '@shared/secret-box/types'
 import { cn } from '@renderer/lib/utils'
-import { isVaultAccessError } from '@shared/secret-box/access-errors'
+import { isPasswordAlreadySetError, isPasswordNotSetError, isVaultAccessError } from '@shared/secret-box/access-errors'
+import { newPasswordProblem } from '@shared/secret-box/password-policy'
+import { NewPasswordFields } from './NewPasswordFields'
 
 interface Props {
   type: DocType
@@ -16,7 +18,7 @@ interface Props {
 
 /**
  * Save tool output into Default Secret Box (device mode).
- * Prompts for keyB when the box is not yet accessed.
+ * Prompts for keyB when the box is not yet accessed, or for a new password when it has none.
  */
 export function SaveToBoxButton({
   type,
@@ -31,6 +33,8 @@ export function SaveToBoxButton({
   const saving = useRef(false)
   const [prompt, setPrompt] = useState(false)
   const [keyB, setKeyB] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [needsPassword, setNeedsPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [okMsg, setOkMsg] = useState<string | null>(null)
   const desktop = !!window.devutils?.privateBox
@@ -38,10 +42,12 @@ export function SaveToBoxButton({
   useEffect(() => {
     const unsubscribe = window.devutils?.security?.onVaultLocked(() => {
       version.current++
-      setKeyB(''); setPrompt(false); setError(null); setOkMsg(null)
+      setKeyB(''); setConfirmation(''); setPrompt(false); setError(null); setOkMsg(null)
     })
     return () => { version.current++; unsubscribe?.() }
   }, [])
+
+  const dismiss = (): void => { setPrompt(false); setError(null); setKeyB(''); setConfirmation('') }
 
   const save = async (password?: string): Promise<void> => {
     if (saving.current || !desktop) return
@@ -56,13 +62,20 @@ export function SaveToBoxButton({
       let sessionId = prep.sessionId
       if (!prep.hasAccess) {
         const pw = password ?? keyB
-        if (!pw.trim()) {
+        // Never create a password that this dialog has not shown and confirmed.
+        const create = !!prep.needsPassword
+        if (!pw.trim() || create !== needsPassword) {
+          setNeedsPassword(create); setConfirmation('')
           setPrompt(true)
           setBusy(false)
           return
         }
-        sessionId = await window.devutils.privateBox.accessDefault(pw)
+        if (create && newPasswordProblem(pw, confirmation)) return
+        sessionId = create
+          ? await window.devutils.privateBox.createDefaultPassword(pw)
+          : await window.devutils.privateBox.accessDefault(pw)
         if (attempt !== version.current) return
+        setNeedsPassword(false); setConfirmation('')
       }
 
       const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
@@ -86,7 +99,11 @@ export function SaveToBoxButton({
       window.setTimeout(() => setOkMsg(null), 4000)
     } catch (e) {
       if (attempt !== version.current) return
-      if (isVaultAccessError(e)) {
+      if (isPasswordNotSetError(e) || isPasswordAlreadySetError(e)) {
+        const missing = isPasswordNotSetError(e)
+        setNeedsPassword(missing); setKeyB(''); setConfirmation(''); setPrompt(true)
+        setError(missing ? null : 'This box already has a password. Enter it to continue.')
+      } else if (isVaultAccessError(e)) {
         setPrompt(true)
         setError(e instanceof Error && e.message.includes('SESSION_CHANGED') ? 'The box session changed. Retry to unlock Default Secret Box before saving.' : 'Enter Secret Box password (key B) to save')
       } else {
@@ -97,6 +114,9 @@ export function SaveToBoxButton({
       setBusy(false)
     }
   }
+
+  const problem = needsPassword ? newPasswordProblem(keyB, confirmation) : null
+  const heading = needsPassword ? uiText('Create a password for this box') : uiText('Unlock Default Secret Box')
 
   return (
     <>
@@ -121,9 +141,21 @@ export function SaveToBoxButton({
             className="w-full max-w-sm rounded-mac-xl border border-mac-separator bg-mac-surface p-5 shadow-mac-lg"
             role="dialog"
             aria-modal
-            aria-label={uiText('Unlock Default Secret Box')}
+            aria-label={heading}
+            onKeyDown={(e) => { if (e.key === 'Escape' && !busy) dismiss() }}
           >
-            <h3 className="text-[15px] font-semibold">{uiText('Unlock Default Secret Box')}</h3>
+            <h3 className="text-[15px] font-semibold">{heading}</h3>
+            {needsPassword ? <>
+              <p className="mb-3 mt-1 text-[12px] text-mac-label-secondary">{uiText('This box has no password yet. Keep, Save to Box and Private Box will all use the password you create here.')}</p>
+              <NewPasswordFields
+                label={uiText('Password')} confirmLabel={uiText('Confirm password')}
+                value={keyB} confirmation={confirmation} problem={problem}
+                onChange={setKeyB} onConfirmationChange={setConfirmation}
+                onSubmit={() => { if (!busy && !problem) void save(keyB) }}
+                disabled={busy} autoFocus
+              />
+              <p className="mt-3 text-[12px] text-mac-warning">{uiText('Use at least 8 characters and store the password safely. If you forget it, the data in this box cannot be recovered.')}</p>
+            </> : <>
             <p className="mt-1 text-[12px] text-mac-label-secondary">
               {uiText('Device key is automatic on this PC. Enter your second key (password) to encrypt the save.')}</p>
             <input
@@ -137,34 +169,26 @@ export function SaveToBoxButton({
               onChange={(e) => setKeyB(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') { e.preventDefault(); if (!busy) void save(keyB) }
-                if (e.key === 'Escape' && !busy) {
-                  setPrompt(false)
-                  setError(null)
-                  setKeyB('')
-                }
               }}
               autoComplete="off"
             />
-            {error && <p role="alert" className="mt-2 break-words text-[12px] text-mac-danger">{error}</p>}
+            </>}
+            {error && <p role="alert" className="mt-2 break-words text-[12px] text-mac-danger">{uiText(error)}</p>}
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 className="mac-btn-ghost"
                 disabled={busy}
-                onClick={() => {
-                  setPrompt(false)
-                  setError(null)
-                  setKeyB('')
-                }}
+                onClick={dismiss}
               >
                 {uiText('Cancel')}</button>
               <button
                 type="button"
                 className="mac-btn-primary"
-                disabled={busy || !keyB.trim()}
+                disabled={busy || !keyB.trim() || !!problem}
                 onClick={() => void save(keyB)}
               >
-                {uiText('Unlock & Save')}</button>
+                {needsPassword ? uiText('Create password & save') : uiText('Unlock & Save')}</button>
             </div>
           </div>
         </div>

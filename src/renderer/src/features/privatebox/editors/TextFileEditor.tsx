@@ -41,8 +41,8 @@ export function TextFileEditor({ value, onChange, className }: Props): JSX.Eleme
           <CopyButton text={value} label={uiText('Copy')} className="!text-[11px]" />
         </div>
       </div>
-      <div className="min-h-0 flex-1 p-2">
-        <CodeEditor value={value} onChange={onChange} language="text" />
+      <div className="min-h-0 flex-1">
+        <CodeEditor value={value} onChange={onChange} language="text" className="secret-box-code-pane" />
       </div>
     </div>
   )

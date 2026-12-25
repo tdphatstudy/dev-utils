@@ -9,6 +9,9 @@
   "author": "DevFusion",
   "license": "MIT",
   "packageManager": "pnpm@10.33.4",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -22,8 +25,10 @@
     "test:ui:enterprise": "node tests/enterprise-ui.smoke.mjs && node tests/vault-lock-ui.smoke.mjs && node tests/advanced-tools-ui.smoke.mjs",
     "test:ui:security-testing": "node tests/security-testing-ui.smoke.mjs",
     "test:ui:i18n": "node tests/i18n-ui.smoke.mjs",
+    "test:ui:editor": "node tests/editor-search-ui.smoke.mjs",
     "test:i18n:coverage": "node scripts/i18n-coverage.mjs",
     "test:ui:release": "node tests/privatebox-drafts-ui.smoke.mjs && node tests/privatebox-media-ui.smoke.mjs && node tests/sql-ui.smoke.mjs",
+    "test:ui:secret-box": "node tests/vault-first-password-ui.smoke.mjs && node tests/keep-lifecycle-ui.smoke.mjs && node tests/settings-launch-ui.smoke.mjs && node tests/privatebox-panel-ui.smoke.mjs && node tests/privatebox-menu-ui.smoke.mjs && node tests/keep-ux-ui.smoke.mjs",
     "test:ui:charts": "node tests/diagram-canvas-ui.smoke.mjs && node tests/chart-grid-ui.smoke.mjs && node tests/charts-ui.smoke.mjs && node tests/charts-boundary-ui.smoke.mjs",
     "test:electron:charts": "node tests/electron-charts.smoke.mjs",
     "test:electron:drafts": "node tests/electron-privatebox-drafts.smoke.mjs",
@@ -53,17 +58,25 @@
       "http-cache-semantics": "4.3.0",
       "source-map-js": "1.2.2",
       "postcss-selector-parser@6": "7.1.6",
-      "mermaid>katex": "0.18.2"
+      "mermaid>katex": "0.18.2",
+      "mermaid>dompurify": "3.5.1",
+      "undici@6": "6.29.1",
+      "undici@7": "7.30.1",
+      "fast-uri@3": "3.1.9",
+      "tar@7": "8.1.9",
+      "cross-spawn@7": "7.1.1",
+      "minimatch@9": "11.0.13",
+      "minimatch@10": "11.0.13",
+      "@electron/asar@3": "4.3.4",
+      "semver@5": "5.7.3",
+      "semver@6": "6.3.2",
+      "semver@7": "7.8.6",
+      "electron-builder-squirrel-windows": "-"
     },
     "onlyBuiltDependencies": [
       "electron",
-      "esbuild",
-      "electron-winstaller"
-    ],
-    "patchedDependencies": {
-      "braces@3.0.3": "patches/braces@3.0.3.patch",
-      "sprintf-js@1.1.3": "patches/sprintf-js@1.1.3.patch"
-    }
+      "esbuild"
+    ]
   },
   "dependencies": {
     "@cfworker/json-schema": "4.1.1",
@@ -72,6 +85,7 @@
     "@codemirror/lang-sql": "^6.10.0",
     "@codemirror/lang-xml": "^6.1.0",
     "@codemirror/lang-yaml": "^6.1.2",
+    "@codemirror/search": "6.5.11",
     "@codemirror/theme-one-dark": "^6.1.2",
     "@radix-ui/react-dialog": "^1.1.6",
     "@radix-ui/react-scroll-area": "^1.2.3",
@@ -92,7 +106,7 @@
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "7.18.4",
+    "react-router-dom": "7.18.7",
     "sql-formatter": "^15.8.2",
     "tailwind-merge": "^2.6.0",
     "yaml": "^2.7.0",
@@ -108,7 +122,7 @@
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "5.2.0",
     "autoprefixer": "^10.4.20",
-    "electron": "^44.5.1",
+    "electron": "44.9.1",
     "electron-builder": "26.15.3",
     "electron-vite": "5.0.0",
     "pdfjs-dist": "6.4.299",
@@ -121,6 +135,6 @@
     "tesseract.js-core": "7.0.0",
     "typescript": "^5.7.3",
     "vite": "7.3.7",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   }
 }

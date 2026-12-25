@@ -178,16 +178,17 @@ export function SettingsPage(): JSX.Element {
             {t('Preparation loads interfaces only. OCR, file, system and network actions run when you request them.')}</p>
         </section>
 
-        <section className="rounded-mac-xl border border-mac-separator bg-mac-surface p-4 shadow-[var(--mac-shadow-sm)]">
-          <h2 className="mb-3 text-[12px] font-semibold uppercase tracking-[0.06em] text-mac-label-tertiary">
+        <section aria-labelledby="launch-heading" className="rounded-mac-xl border border-mac-separator bg-mac-surface p-4 shadow-[var(--mac-shadow-sm)]">
+          <h2 id="launch-heading" className="mb-3 text-[12px] font-semibold uppercase tracking-[0.06em] text-mac-label-tertiary">
             {uiText('On launch')}</h2>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-[1_1_18rem]">
               <div className="text-[14px] text-mac-label-secondary">{uiText('Start at')}</div>
               <p className="mt-0.5 text-[12px] text-mac-label-tertiary">
                 {t('Choose Home or your last tool. Input is not restored after closing the window.')}</p>
             </div>
             <SegmentedControl
+              className="!grid shrink-0 grid-cols-2"
               value={launchMode}
               label={uiText('Start at')}
               onChange={(v) => setLaunchMode(v as LaunchMode)}

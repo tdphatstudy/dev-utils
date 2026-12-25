@@ -1,19 +1,20 @@
 import { t as uiText, useI18n as useUiLocale } from '@renderer/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowLeft,
   ChevronRight,
-  FileText,
-  Film,
+  FilePlus2,
+  FolderPlus,
   Home,
-  Image as ImageIcon,
   LogOut,
-  Music,
-  File,
+  MoreHorizontal,
+  Plus,
+  RefreshCw,
   Save,
-  X
+  Upload
 } from 'lucide-react'
 import type { DirEntry, DocContent, DocType, VaultStatus } from '@shared/secret-box/types'
-import { isBinaryKind } from '@shared/secret-box/content-kinds'
+import { getContentKind, isBinaryKind } from '@shared/secret-box/content-kinds'
 import { NameDialog } from './NameDialog'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { TypeFileEditor } from './editors/TypeFileEditor'
@@ -22,6 +23,8 @@ import { isVaultAccessError } from '@shared/secret-box/access-errors'
 import { useVaultDraftRecovery } from '@renderer/hooks/useVaultDraftRecovery'
 import { useShortcutSet } from '@renderer/shortcuts/useShortcuts'
 import { useUnsavedChanges } from '@renderer/hooks/useUnsavedChanges'
+import { SecretBoxEntryGlyph } from './SecretBoxEntryGlyph'
+import './secret-box-desktop.css'
 
 type NamePrompt =
   | { kind: 'file'; type: DocType; initial: string }
@@ -39,153 +42,6 @@ function isNeedsAccess(e: unknown): boolean {
   return isVaultAccessError(e)
 }
 
-/** Classic macOS Finder folder (yellow tab + body, soft shadow). */
-function MacFolderGlyph({ className }: { className?: string }): JSX.Element {
-  useUiLocale()
-  // Unique gradient ids per instance (many folders on desktop)
-  const uid = useMemo(() => Math.random().toString(36).slice(2, 9), [])
-  return (
-    <svg
-      className={className}
-      width={56}
-      height={48}
-      viewBox="0 0 64 54"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden
-    >
-      <defs>
-        <linearGradient id={`mf-tab-${uid}`} x1="8" y1="6" x2="28" y2="20" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#FFE9A0" />
-          <stop offset="1" stopColor="#F5C84A" />
-        </linearGradient>
-        <linearGradient id={`mf-body-${uid}`} x1="32" y1="16" x2="32" y2="50" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#FFD56A" />
-          <stop offset="0.55" stopColor="#F0B83A" />
-          <stop offset="1" stopColor="#E0A628" />
-        </linearGradient>
-        <linearGradient id={`mf-shine-${uid}`} x1="32" y1="18" x2="32" y2="34" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#FFF6D0" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#FFF6D0" stopOpacity="0" />
-        </linearGradient>
-        <filter id={`mf-shadow-${uid}`} x="-10%" y="-5%" width="120%" height="120%">
-          <feDropShadow dx="0" dy="1.5" stdDeviation="1.2" floodColor="#000" floodOpacity="0.18" />
-        </filter>
-      </defs>
-      {/* Soft ground shadow */}
-      <ellipse cx="32" cy="50" rx="22" ry="2.2" fill="#000" opacity="0.08" />
-      {/* Tab (back flap) */}
-      <path
-        d="M6 18c0-3.314 2.686-6 6-6h11.2c1.7 0 3.3.8 4.3 2.1l2.1 2.7c1 1.3 2.6 2.1 4.3 2.1H52c3.314 0 6 2.686 6 6v2H6v-8.9z"
-        fill={`url(#mf-tab-${uid})`}
-      />
-      {/* Body */}
-      <path
-        d="M4 20c0-2.21 1.79-4 4-4h48c2.21 0 4 1.79 4 4v24c0 3.314-2.686 6-6 6H10c-3.314 0-6-2.686-6-6V20z"
-        fill={`url(#mf-body-${uid})`}
-        filter={`url(#mf-shadow-${uid})`}
-      />
-      {/* Top shine */}
-      <path
-        d="M8 18h48c1.1 0 2 .9 2 2v8c0 0-8 4-26 4S6 28 6 28v-8c0-1.1.9-2 2-2z"
-        fill={`url(#mf-shine-${uid})`}
-      />
-      {/* Subtle bottom rim */}
-      <path
-        d="M6 42c0 2.2 1.8 4 4 4h44c2.2 0 4-1.8 4-4"
-        stroke="#C99220"
-        strokeOpacity="0.35"
-        strokeWidth="1"
-        fill="none"
-      />
-    </svg>
-  )
-}
-
-function FileGlyph({ entry }: { entry: DirEntry }): JSX.Element {
-  useUiLocale()
-  if (entry.kind === 'dir') {
-    return <MacFolderGlyph />
-  }
-  if (entry.type === 'json') {
-    return (
-      <div className="relative flex h-12 w-11 flex-col overflow-hidden rounded-[6px] border border-black/10 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:border-white/10 dark:bg-mac-raised">
-        <div className="flex h-3.5 items-center gap-0.5 border-b border-black/5 bg-gradient-to-b from-[#5ac8fa] to-[#007aff] px-1">
-          <span className="h-1 w-1 rounded-full bg-white/80" />
-          <span className="h-1 w-1 rounded-full bg-white/50" />
-        </div>
-        <div className="flex flex-1 items-center justify-center font-mono text-[11px] font-bold text-[#007aff]">
-          {'{ }'}
-        </div>
-        <div className="absolute -right-0.5 -top-0.5 rounded bg-[#007aff] px-0.5 text-[7px] font-bold uppercase tracking-wide text-white shadow-sm">
-          {uiText('json')}</div>
-      </div>
-    )
-  }
-  if (entry.type === 'markdown') {
-    return (
-      <div className="relative flex h-12 w-11 flex-col overflow-hidden rounded-[6px] border border-black/10 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:border-white/10 dark:bg-mac-raised">
-        <div className="h-2 bg-gradient-to-r from-[#30d158] to-[#34c759]" />
-        <div className="flex flex-1 flex-col justify-center gap-[3px] px-1.5">
-          <div className="h-[3px] rounded-full bg-mac-label/20" />
-          <div className="h-[3px] w-[85%] rounded-full bg-mac-label/12" />
-          <div className="h-[3px] w-[70%] rounded-full bg-mac-label/12" />
-          <div className="h-[3px] w-[78%] rounded-full bg-mac-label/10" />
-        </div>
-        <div className="absolute -right-0.5 -top-0.5 rounded bg-[#34c759] px-0.5 text-[7px] font-bold uppercase tracking-wide text-white shadow-sm">
-          md
-        </div>
-      </div>
-    )
-  }
-  if (entry.type === 'image') {
-    return (
-      <div className="relative flex h-12 w-11 flex-col items-center justify-center overflow-hidden rounded-[6px] border border-black/10 bg-gradient-to-br from-[#ff9f0a]/20 to-[#ff375f]/15 shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
-        <ImageIcon className="h-6 w-6 text-[#ff9f0a]" strokeWidth={1.5} />
-        <div className="absolute -right-0.5 -top-0.5 rounded bg-[#ff9f0a] px-0.5 text-[7px] font-bold uppercase text-white">
-          {uiText('img')}</div>
-      </div>
-    )
-  }
-  if (entry.type === 'video') {
-    return (
-      <div className="relative flex h-12 w-11 flex-col items-center justify-center overflow-hidden rounded-[6px] border border-black/10 bg-gradient-to-br from-[#bf5af2]/25 to-[#5e5ce6]/20 shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
-        <Film className="h-6 w-6 text-[#bf5af2]" strokeWidth={1.5} />
-        <div className="absolute -right-0.5 -top-0.5 rounded bg-[#bf5af2] px-0.5 text-[7px] font-bold uppercase text-white">
-          {uiText('vid')}</div>
-      </div>
-    )
-  }
-  if (entry.type === 'audio') {
-    return (
-      <div className="relative flex h-12 w-11 flex-col items-center justify-center overflow-hidden rounded-[6px] border border-black/10 bg-gradient-to-br from-[#30d158]/20 to-[#64d2ff]/15 shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
-        <Music className="h-6 w-6 text-[#30d158]" strokeWidth={1.5} />
-        <div className="absolute -right-0.5 -top-0.5 rounded bg-[#30d158] px-0.5 text-[7px] font-bold uppercase text-white">
-          {uiText('aud')}</div>
-      </div>
-    )
-  }
-  if (entry.type === 'binary') {
-    return (
-      <div className="relative flex h-12 w-11 flex-col items-center justify-center overflow-hidden rounded-[6px] border border-black/10 bg-mac-control shadow-[0_1px_3px_rgba(0,0,0,0.12)]">
-        <File className="h-6 w-6 text-mac-label-secondary" strokeWidth={1.5} />
-        <div className="absolute -right-0.5 -top-0.5 rounded bg-mac-label-tertiary px-0.5 text-[7px] font-bold uppercase text-white">{uiText('file')}{' '}</div>
-      </div>
-    )
-  }
-  return (
-    <div className="relative flex h-12 w-11 flex-col overflow-hidden rounded-[6px] border border-black/10 bg-white shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:border-white/10 dark:bg-mac-raised">
-      <div className="h-2 bg-gradient-to-b from-mac-label-tertiary/50 to-mac-label-tertiary/30" />
-      <div className="flex flex-1 items-center justify-center">
-        <FileText className="h-5 w-5 text-mac-label-secondary" strokeWidth={1.4} />
-      </div>
-      <div className="absolute -right-0.5 -top-0.5 rounded bg-mac-label-secondary px-0.5 text-[7px] font-bold uppercase tracking-wide text-white shadow-sm">
-        txt
-      </div>
-    </div>
-  )
-}
-
 export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Props): JSX.Element {
   const shortcuts = useShortcutSet()
   useUiLocale()
@@ -196,6 +52,7 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
   const mutating = useRef(false)
   const desktopRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
+  const wasEditing = useRef(false)
   const activeName = status.vaults.find((v) => v.id === status.activeId)?.name ?? 'Private Box'
   const [cwd, setCwd] = useState('')
   const [entries, setEntries] = useState<DirEntry[]>([])
@@ -226,7 +83,8 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
     })
 
   const crumbs = useMemo(() => (cwd ? cwd.split('/').filter(Boolean) : []), [cwd])
-  const selected = entries.find((e) => e.id === selectedId) ?? null
+  const openedEntry: DirEntry | null = doc ? { id: doc.id, name: doc.name, kind: 'file', type: doc.type, relativePath: doc.relativePath, updatedAt: doc.updatedAt } : null
+  const selected = entries.find((e) => e.id === selectedId) ?? (openedEntry?.id === selectedId ? openedEntry : null)
   const { requestLeave, dialog: leaveDialog } = useUnsavedChanges({ dirty, busy, onSave: () => save() })
   const affectsDocument = (entry: DirEntry): boolean => Boolean(doc && (doc.relativePath === entry.relativePath || entry.kind === 'dir' && doc.relativePath.startsWith(entry.relativePath + '/')))
   const clearEditor = (): void => {
@@ -266,6 +124,23 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
     setDraft('')
     setDirty(false)
   }, [status.activeId])
+
+  useEffect(() => {
+    const editing = !!doc
+    if (editing === wasEditing.current) return
+    wasEditing.current = editing
+    const frame = requestAnimationFrame(() => {
+      if (editing) {
+        const target = editorRef.current?.querySelector<HTMLElement>('.cm-content, [contenteditable="true"], audio, video')
+        const focusTarget = target ?? editorRef.current
+        focusTarget?.focus({ preventScroll: true })
+      } else {
+        const target = [...(desktopRef.current?.querySelectorAll<HTMLButtonElement>('[data-box-entry]') ?? [])].find(button => button.dataset.boxEntry === selectedId)
+        target?.focus({ preventScroll: true })
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [!!doc, selectedId])
 
   const openEntry = (entry: DirEntry): void => {
     if (entry.kind === 'file' && doc?.relativePath === entry.relativePath) {
@@ -567,7 +442,7 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
   }
 
   return (
-    <div ref={desktopRef} className="relative flex h-full min-h-0 flex-col overflow-hidden bg-mac-bg">
+    <div ref={desktopRef} data-box-desktop className="secret-box-desktop relative flex h-full min-h-0 flex-col overflow-hidden bg-mac-bg">
       {recoveryDialog}
       {leaveDialog}
       <NameDialog
@@ -599,7 +474,7 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
         />
       )}
 
-      {/* Finder chrome */}
+      <div data-box-browser hidden={!!doc} className={cn('min-h-0 flex-1 flex-col', doc ? 'hidden' : 'flex')}>
       <header className="flex shrink-0 items-center gap-3 border-b border-mac-separator bg-mac-sidebar/90 px-3 py-2 backdrop-blur-xl">
         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-mac-accent to-[#5e5ce6] text-[13px] font-semibold text-white shadow-sm">
           {(activeName[0] || 'P').toUpperCase()}
@@ -624,12 +499,11 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
         </button>
       </header>
 
-      {/* macOS-style path bar */}
-      <div className="flex shrink-0 items-center gap-1 border-b border-mac-separator bg-mac-surface/70 px-2 py-1.5">
+      <div className="flex shrink-0 items-center gap-2 border-b border-mac-separator bg-mac-surface px-3 py-2">
         <button type="button" className="mac-btn-ghost !px-2 !py-1" onClick={() => goTo('')} title={uiText('Home')}>
           <Home className="h-3.5 w-3.5" />
         </button>
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-mac bg-mac-control/60 px-1 py-0.5 text-[12px]">
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1 py-0.5 text-[12px]">
           <button type="button" className="mac-btn-ghost !px-1.5 !py-0.5 shrink-0" onClick={() => goTo('')}>{uiText('Desktop')}{' '}</button>
           {crumbs.map((c, i) => (
             <span key={`${c}-${i}`} className="flex shrink-0 items-center gap-0.5">
@@ -644,11 +518,16 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
             </span>
           ))}
         </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button type="button" className="mac-btn-secondary !px-2" disabled={busy} title={uiText('New Text File')} aria-label={uiText('New Text File')} onClick={() => startCreateFile('text')}><FilePlus2 className="h-4 w-4" aria-hidden /></button>
+          <button type="button" className="mac-btn-secondary !px-2" disabled={busy} title={uiText('New Folder')} aria-label={uiText('New Folder')} onClick={() => setNamePrompt({ kind: 'folder', initial: 'New Folder' })}><FolderPlus className="h-4 w-4" aria-hidden /></button>
+          <button type="button" className="mac-btn-secondary !px-2" disabled={busy} title={uiText('Import file / media…')} aria-label={uiText('Import file / media…')} onClick={() => onMenuSelect('import')}><Upload className="h-4 w-4" aria-hidden /></button>
+          <button type="button" className="mac-btn-ghost !px-2" disabled={busy} title={uiText('Refresh')} aria-label={uiText('Refresh')} onClick={() => void loadList()}><RefreshCw className="h-4 w-4" aria-hidden /></button>
+        </div>
       </div>
 
-      {/* Icon desktop */}
       <div
-        className="relative min-h-0 flex-1 overflow-auto bg-gradient-to-b from-mac-bg via-mac-bg to-mac-surface/40 p-5"
+        className="secret-box-browser relative min-h-0 flex-1 overflow-auto bg-mac-surface p-4 sm:p-5"
         role="group"
         aria-label={uiText('Private Box files')}
         tabIndex={0}
@@ -671,14 +550,14 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
       >
         {entries.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-[13px] text-mac-label-tertiary">
-            <div className="mb-3 opacity-45">
-              <MacFolderGlyph />
+            <div className="mb-3">
+              <SecretBoxEntryGlyph entry={{ kind: 'dir' }} />
             </div>
             <p className="font-medium text-mac-label-secondary">{uiText('This folder is empty')}</p>
             <p className="mt-1 text-[11px]">{uiText('Right-click for New File / New Folder')}</p>
           </div>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] content-start gap-3">
+          <div className="secret-box-entry-grid grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] content-start gap-3">
             {entries.map((entry) => {
               const isSel = selectedId === entry.id
               return (
@@ -686,12 +565,16 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
                   key={entry.id}
                   type="button"
                   aria-label={entry.name}
+                  aria-pressed={isSel}
+                  data-box-entry={entry.id}
+                  title={entry.name}
                   className={cn(
-                    'flex flex-col items-center gap-2 rounded-mac-xl px-2 py-3 text-center transition-all',
+                    'secret-box-entry flex min-w-0 flex-col items-center gap-2 rounded-mac-xl border px-2 py-3 text-center',
                     isSel
-                      ? 'bg-mac-accent/15 ring-1 ring-mac-accent/35'
-                      : 'hover:bg-mac-control/50'
+                      ? 'border-mac-accent/40 bg-mac-accent-soft'
+                      : 'border-transparent hover:border-mac-separator hover:bg-mac-control'
                   )}
+                  onFocus={() => setSelectedId(entry.id)}
                   onClick={(e) => {
                     e.stopPropagation()
                     setSelectedId(entry.id)
@@ -717,52 +600,47 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
                     setMenu({ x: bounds.left, y: bounds.bottom, target: entry, opener: e.currentTarget })
                   }}
                 >
-                  <FileGlyph entry={entry} />
+                  <div className="flex h-[68px] w-full items-center justify-center"><SecretBoxEntryGlyph entry={entry} selected={isSel} /></div>
                   <span
                     className={cn(
-                      'line-clamp-2 w-full break-words rounded px-1 text-[11px] font-medium leading-snug',
-                      isSel ? 'bg-mac-accent-fill text-white' : 'text-mac-label'
+                      'line-clamp-2 w-full break-words px-1 text-[12px] font-medium leading-snug text-mac-label'
                     )}
                   >
                     {entry.name}
                   </span>
+                  <span className="text-[11px] text-mac-label-secondary">{uiText(entry.kind === 'dir' ? 'Folder' : getContentKind(entry.type ?? 'text').label)}</span>
                 </button>
               )
             })}
           </div>
         )}
       </div>
+      </div>
 
-      {/* Type-aware editor window (mac traffic lights) */}
       {doc && (
-        <div ref={editorRef} className="absolute inset-x-3 bottom-3 top-24 z-30 flex flex-col overflow-hidden rounded-mac-xl border border-mac-separator bg-mac-surface shadow-mac-lg sm:inset-x-8 sm:bottom-5 sm:top-20">
-          <div className="flex shrink-0 items-center gap-3 border-b border-mac-separator bg-mac-sidebar/90 px-3 py-2 backdrop-blur">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                className="h-3 w-3 rounded-full bg-[#ff5f57] hover:brightness-110"
-                title={uiText('Close')}
-                onClick={closeEditor}
-              />
-              <span className="h-3 w-3 rounded-full bg-[#febc2e]" />
-              <span className="h-3 w-3 rounded-full bg-[#28c840]" />
-            </div>
-            <div className="min-w-0 flex-1 text-center">
-              <div className="truncate text-[12px] font-semibold">
+        <section ref={editorRef} data-box-editor tabIndex={-1} aria-label={uiText('{name} workspace', { name: doc.name })} className="secret-box-editor flex min-h-0 flex-1 flex-col overflow-hidden bg-mac-surface">
+          <header className="secret-box-editor-header flex shrink-0 items-center gap-2 border-b border-mac-separator px-3 py-2">
+            <button type="button" className="mac-btn-ghost shrink-0 !px-2" onClick={closeEditor} title={uiText('Close')} aria-label={uiText('Back to files')}><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /></button>
+            <SecretBoxEntryGlyph entry={{ kind: 'file', type: doc.type }} size={32} />
+            <button type="button" className="min-w-0 flex-1 rounded-mac px-1.5 py-1 text-start hover:bg-mac-control" aria-label={doc.name} title={doc.relativePath} onClick={() => openedEntry && openEntry(openedEntry)} onContextMenu={event => {
+              if (!openedEntry) return
+              event.preventDefault()
+              event.currentTarget.focus({ preventScroll: true })
+              setMenu({ x: event.clientX, y: event.clientY, target: openedEntry, opener: event.currentTarget })
+            }} onKeyDown={event => {
+              if (!openedEntry || event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+              event.preventDefault()
+              event.stopPropagation()
+              const bounds = event.currentTarget.getBoundingClientRect()
+              setMenu({ x: bounds.left, y: bounds.bottom, target: openedEntry, opener: event.currentTarget })
+            }}>
+              <div className="truncate text-[13px] font-semibold">
                 {doc.name}
                 {dirty ? <span className="text-mac-warning"> •</span> : null}
               </div>
-              <div className="text-[10px] text-mac-label-tertiary">
-                {doc.type === 'markdown' && uiText('Notion blocks · type / · Enter new block') + (shortcuts.label('vault.save') ? ' · ' + shortcuts.label('vault.save') : '')}
-                {doc.type === 'json' && uiText('Format · Minify · Tree') + (shortcuts.label('vault.save') ? ' · ' + shortcuts.label('vault.save') : '')}
-                {doc.type === 'text' && uiText('Plain text · LF/CRLF') + (shortcuts.label('vault.save') ? ' · ' + shortcuts.label('vault.save') : '')}
-                {doc.type === 'image' && uiText('Image preview · encrypted · Export to save out')}
-                {doc.type === 'video' && uiText('Video player · encrypted · Export to save out')}
-                {doc.type === 'audio' && uiText('Audio player · encrypted · Export to save out')}
-                {doc.type === 'binary' && uiText('Binary file · encrypted · Export to open elsewhere')}
-                {doc.type === 'keep-note' && uiText('Keep note')}
-              </div>
-            </div>
+              <div className="truncate text-[11px] text-mac-label-secondary">{doc.relativePath}</div>
+            </button>
+            <span className={cn('secret-box-editor-state text-[11px]', dirty ? 'text-mac-warning' : 'text-mac-label-secondary')}>{uiText(dirty ? 'Unsaved changes' : 'Saved')}</span>
             {isBinaryKind(doc.type) || doc.encoding === 'base64' ? (
               <button
                 type="button"
@@ -780,11 +658,15 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
                 <Save className="h-3.5 w-3.5" />
                 {uiText('Save')}</button>
             )}
-            <button type="button" className="mac-btn-ghost !p-1.5" onClick={closeEditor} title={uiText('Close')}>
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="min-h-0 flex-1">
+            <button type="button" className="mac-btn-ghost shrink-0 !px-2" disabled={busy} aria-label={uiText('Actions for {name}', { name: doc.name })} title={uiText('Actions for {name}', { name: doc.name })} onClick={event => {
+              if (!openedEntry) return
+              const bounds = event.currentTarget.getBoundingClientRect()
+              setMenu({ x: bounds.left, y: bounds.bottom, target: openedEntry, opener: event.currentTarget })
+            }}><MoreHorizontal className="h-4 w-4" aria-hidden /></button>
+            <button type="button" className="mac-btn-ghost shrink-0 !px-2" disabled={busy} aria-label={uiText('New box')} title={uiText('New box')} onClick={() => requestLeave(onCreateNew)}><Plus className="h-4 w-4" aria-hidden /></button>
+            <button type="button" className="mac-btn-ghost shrink-0 !px-2" disabled={busy} aria-label={uiText('Sign out')} title={uiText('Sign out')} onClick={() => requestLeave(onSignOut)}><LogOut className="h-4 w-4" aria-hidden /></button>
+          </header>
+          <div className="secret-box-editor-body min-h-0 flex-1">
             <TypeFileEditor
               type={doc.type}
               value={draft}
@@ -799,7 +681,7 @@ export function DesktopDesktop({ status, onSignOut, onCreateNew, onRefresh }: Pr
               }}
             />
           </div>
-        </div>
+        </section>
       )}
 
       {(error || busy) && (

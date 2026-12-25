@@ -1,8 +1,8 @@
 import { lstat, open } from 'fs/promises'
 import { join } from 'path'
 import { constants } from 'fs'
-import { VAULT_CONFIG, VAULT_DIR, SCRYPT_PARAMS } from '@shared/secret-box/constants'
-import { SALT_BYTES, VAULT_CONFIG_VERSION, VERIFY_HASH_LEN, VERIFY_SCRYPT_N, VERIFY_SCRYPT_R, VERIFY_SCRYPT_P } from '@shared/core/constants'
+import { VAULT_CONFIG, VAULT_DIR, SCRYPT_PARAMS, STRONG_SCRYPT_PARAMS } from '@shared/secret-box/constants'
+import { AES_256_KEY_BYTES, AES_GCM_IV_BYTES, AES_GCM_TAG_BYTES, LEGACY_VAULT_CONFIG_VERSION, SALT_BYTES, VAULT_CONFIG_VERSION, VERIFY_HASH_LEN, VERIFY_SCRYPT_N, VERIFY_SCRYPT_R, VERIFY_SCRYPT_P } from '@shared/core/constants'
 import type { VaultConfig } from '@shared/secret-box/types'
 
 export class VaultMetadataError extends Error {
@@ -27,15 +27,19 @@ export function validateVaultConfig(value: unknown, path: string): VaultConfig {
   const invalid = (detail: string): never => { throw new VaultMetadataError('CORRUPT', path, detail) }
   if (!config) return invalid('Expected a JSON object.')
   if (!Number.isInteger(config.version)) return invalid('Missing or invalid format version.')
-  if (config.version !== VAULT_CONFIG_VERSION) throw new VaultMetadataError('UNSUPPORTED', path, `Format version ${config.version} is not supported by this build.`)
+  if (config.version !== VAULT_CONFIG_VERSION && config.version !== LEGACY_VAULT_CONFIG_VERSION) throw new VaultMetadataError('UNSUPPORTED', path, `Format version ${config.version} is not supported by this build.`)
   if (config.mode !== 'device' && config.mode !== 'portable') return invalid('Invalid vault mode.')
   if (!base64(config.salt, SALT_BYTES)) return invalid(`Salt must be canonical Base64 containing ${SALT_BYTES} bytes. Restore the original metadata; a new salt cannot unlock old documents.`)
   if (typeof config.createdAt !== 'string' || !Number.isFinite(Date.parse(config.createdAt))) return invalid('Missing or invalid creation date.')
-  const params = object(config.kdfParams)
-  if (config.kdf !== 'scrypt' || !params || Object.entries(SCRYPT_PARAMS).some(([key, expected]) => params[key] !== expected)) {
+  const params = object(config.kdfParams), strong = config.version === VAULT_CONFIG_VERSION
+  if (config.kdf !== 'scrypt' || !params || Object.entries(strong ? STRONG_SCRYPT_PARAMS : SCRYPT_PARAMS).some(([key, expected]) => params[key] !== expected)) {
     throw new VaultMetadataError('UNSUPPORTED', path, 'The vault key derivation parameters are not supported.')
   }
-  if (config.auth !== undefined) {
+  if (strong && config.auth !== undefined) {
+    const auth = object(config.auth)
+    if (!auth || auth.wrap !== 'aes-256-gcm') throw new VaultMetadataError('UNSUPPORTED', path, 'The stored key format is not supported.')
+    if (!base64(auth.iv, AES_GCM_IV_BYTES) || !base64(auth.ct, 2 * AES_256_KEY_BYTES + AES_GCM_TAG_BYTES)) return invalid('The stored box keys are incomplete or malformed.')
+  } else if (config.auth !== undefined) {
     const auth = object(config.auth), verify = auth && object(auth.params)
     if (!auth || !verify || auth.kdf !== 'scrypt' || verify.N !== VERIFY_SCRYPT_N || verify.r !== VERIFY_SCRYPT_R || verify.p !== VERIFY_SCRYPT_P || verify.keyLen !== VERIFY_HASH_LEN) {
       throw new VaultMetadataError('UNSUPPORTED', path, 'The stored key verifier parameters are not supported.')

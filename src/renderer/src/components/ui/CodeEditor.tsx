@@ -1,6 +1,6 @@
 import { t as uiText } from '@renderer/i18n'
 import { useI18n } from '@renderer/i18n'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { json } from '@codemirror/lang-json'
 import { yaml } from '@codemirror/lang-yaml'
@@ -18,7 +18,9 @@ import {
 } from '@codemirror/lang-sql'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { Decoration, EditorView } from '@codemirror/view'
-import { EditorState, Prec } from '@codemirror/state'
+import { Compartment, EditorState, Prec } from '@codemirror/state'
+import './code-editor.css'
+import { immediateSearchInput } from './editor-search'
 import { useAppStore } from '@renderer/store/app-store'
 import { cn } from '@renderer/lib/utils'
 import type { SqlDialectId } from '@shared/sql'
@@ -137,6 +139,14 @@ export function CodeEditor({
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches)
   const isDark = theme === 'dark' || (theme === 'system' && systemDark)
   const viewRef = useRef<EditorView | null>(null)
+  const [editorView, setEditorView] = useState<EditorView | null>(null)
+  const callbacks = useRef({ onChange, onRun, onLimit })
+  useLayoutEffect(() => { callbacks.current = { onChange, onRun, onLimit } })
+  const handleChange = useCallback((text: string) => callbacks.current.onChange?.(text), [])
+  const createEditor = useCallback((view: EditorView) => { viewRef.current = view; setEditorView(view) }, [])
+  const basicSetup = useMemo(() => ({ lineNumbers: true, foldGutter: true, highlightActiveLine: !readOnly, bracketMatching: true }), [readOnly])
+  const diagnostics = useMemo(() => new Compartment(), [])
+  const hasDecorations = useRef(false)
   const diagnosticId = useId()
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -164,18 +174,21 @@ export function CodeEditor({
 
   const extensions = useMemo(
     () => {
-      const decorations = errorOffset == null ? [] : [
-        Decoration.line({ class: 'cm-error-line' }).range(errorOffset === 0 ? 0 : value.lastIndexOf('\n', errorOffset - 1) + 1),
-        ...(errorOffset < value.length && value[errorOffset] !== '\n'
-          ? [Decoration.mark({ class: 'cm-error-token', attributes: { title: diagnostic?.error ?? '' } }).range(errorOffset, errorOffset + 1)] : [])
-      ]
-      return [baseTheme, EditorView.lineWrapping, languageExtension(language, sqlDialect),
+      return [baseTheme, EditorView.lineWrapping, immediateSearchInput, languageExtension(language, sqlDialect),
+        EditorState.phrases.of({
+          Find: t('Find'), Replace: t('Replace'), next: t('Next'), previous: t('Previous'),
+          all: t('Select all matches'), 'match case': t('Match case'), regexp: t('Regular expression'),
+          'by word': t('Whole word'), replace: t('Replace'), 'replace all': t('Replace all'), close: t('Close')
+        }),
         ...(maxLength === undefined && maxBytes === undefined ? [] : [EditorState.transactionFilter.of(transaction => {
-          if ((maxLength === undefined || transaction.newDoc.length <= maxLength) && (maxBytes === undefined || new TextEncoder().encode(transaction.newDoc.toString()).byteLength <= maxBytes)) return transaction
-          onLimit?.()
+          // Cursor, selection and search effects must not serialize the document.
+          if (!transaction.docChanged) return transaction
+          if ((maxLength === undefined || transaction.newDoc.length <= maxLength) && (maxBytes === undefined || transaction.newDoc.length * 3 <= maxBytes || new TextEncoder().encode(transaction.newDoc.toString()).byteLength <= maxBytes)) return transaction
+          callbacks.current.onLimit?.()
           return []
         })]),
-        EditorView.decorations.of(Decoration.set(decorations, true)),
+        diagnostics.of([]),
+        EditorState.readOnly.of(!!readOnly),
         EditorView.contentAttributes.of({
           'aria-label': label ? t(label) : `${t(readOnly ? 'Output' : 'Input')} ${language} editor`,
           ...(readOnly ? { 'aria-readonly': 'true' } : {}),
@@ -183,16 +196,31 @@ export function CodeEditor({
           ...(onRun && runShortcut.binding ? { 'aria-keyshortcuts': shortcutAria(runShortcut.binding, runShortcut.platform)! } : {})
         }),
         Prec.highest(EditorView.domEventHandlers({ keydown(event) {
-          if (onRun && !readOnly && runShortcut.matches(event)) {
+          if (callbacks.current.onRun && !readOnly && runShortcut.matches(event)) {
             event.preventDefault()
-            onRun()
+            callbacks.current.onRun()
             return true
           }
           return false
         } }))].flat()
     },
-    [locale, language, sqlDialect, errorOffset, value, diagnostic, diagnosticId, readOnly, label, onRun, maxLength, maxBytes, onLimit, runShortcut.binding, runShortcut.platform, runShortcut.matches]
+    [locale, language, sqlDialect, !!diagnostic, diagnosticId, diagnostics, readOnly, label, !!onRun, maxLength, maxBytes, runShortcut.binding, runShortcut.platform, runShortcut.matches]
   )
+
+  // Update only decorations as text changes; preserve language/parser/search configuration.
+  useEffect(() => {
+    const view = editorView
+    if (!view) return
+    const offset = errorOffset == null ? null : Math.min(view.state.doc.length, errorOffset)
+    if (offset == null && !hasDecorations.current) return
+    const decorations = offset == null ? [] : [
+      Decoration.line({ class: 'cm-error-line' }).range(view.state.doc.lineAt(offset).from),
+      ...(offset < view.state.doc.length && view.state.sliceDoc(offset, offset + 1) !== '\n'
+        ? [Decoration.mark({ class: 'cm-error-token', attributes: { title: diagnostic?.error ?? '' } }).range(offset, offset + 1)] : [])
+    ]
+    view.dispatch({ effects: diagnostics.reconfigure(EditorView.decorations.of(Decoration.set(decorations, true))) })
+    hasDecorations.current = offset != null
+  }, [editorView, diagnostics, errorOffset, diagnostic?.error, value, extensions])
 
   const jumpToError = (): void => {
     const view = viewRef.current
@@ -205,7 +233,7 @@ export function CodeEditor({
   return (
     <div
       className={cn(
-        'selectable flex h-full min-h-0 flex-col overflow-hidden rounded-mac-lg border border-mac-separator bg-mac-surface',
+        'devfusion-code-editor selectable flex h-full min-h-0 flex-col overflow-hidden rounded-mac-lg border border-mac-separator bg-mac-surface',
         diagnostic && 'border-mac-danger/50',
         className
       )}
@@ -225,16 +253,12 @@ export function CodeEditor({
         theme={isDark ? oneDark : 'light'}
         extensions={extensions}
         editable={!readOnly}
-        basicSetup={{
-          lineNumbers: true,
-          foldGutter: true,
-          highlightActiveLine: !readOnly,
-          bracketMatching: true
-        }}
+        readOnly={!!readOnly}
+        basicSetup={basicSetup}
         placeholder={placeholder}
-        onChange={(v) => onChange?.(v)}
+        onChange={handleChange}
         className="h-full text-[13px]"
-        onCreateEditor={(view) => { viewRef.current = view }}
+        onCreateEditor={createEditor}
       />
       </div>
       {diagnostic && (

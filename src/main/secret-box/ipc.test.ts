@@ -3,9 +3,9 @@ const mocks = vi.hoisted(() => ({ handle: vi.fn(), trust: vi.fn(), service: vi.f
 vi.mock('./session', () => ({ assertSessionId: mocks.session, bindSessionOwner: mocks.bind, getSessionId: () => 'fixture-session' }))
 vi.mock('electron', () => ({ ipcMain: { handle: mocks.handle }, dialog: {}, BrowserWindow: {} }))
 vi.mock('../ipc-trust', () => ({ assertTrustedIpc: mocks.trust }))
-vi.mock('./vault', () => Object.fromEntries(['accessVault', 'recoverVaultMetadata', 'clearVaultAccess', 'ensureDefaultSecretBox', 'getStatus', 'isDirectoryEmpty', 'openExistingVaultPath', 'removeVaultFromList', 'renameVault', 'setActiveVault', 'setupVault'].map((name) => [name, mocks.service])))
+vi.mock('./vault', () => Object.fromEntries(['accessVault', 'createVaultPassword', 'upgradeVault', 'recoverVaultMetadata', 'clearVaultAccess', 'ensureDefaultSecretBox', 'getStatus', 'isDirectoryEmpty', 'openExistingVaultPath', 'removeVaultFromList', 'renameVault', 'setActiveVault', 'setupVault'].map((name) => [name, mocks.service])))
 vi.mock('./fs-ops', () => Object.fromEntries(['listDir', 'listKeepNotes', 'listFoldersRecursive', 'mkdirPath', 'createFile', 'readDoc', 'writeDoc', 'renameEntry', 'removeEntry'].map((name) => [name, mocks.service])))
-vi.mock('./export-import', () => Object.fromEntries(['exportDocPlain', 'exportDocToDisk', 'importPlainToActiveBox', 'importPlainFromDisk', 'saveDocument', 'prepareDefaultBoxForSave', 'accessDefaultBox'].map((name) => [name, mocks.service])))
+vi.mock('./export-import', () => Object.fromEntries(['exportDocPlain', 'exportDocToDisk', 'importPlainToActiveBox', 'importPlainFromDisk', 'saveDocument', 'prepareDefaultBoxForSave', 'accessDefaultBox', 'createDefaultBoxPassword', 'upgradeDefaultBox'].map((name) => [name, mocks.service])))
 import { registerSecretBoxIpc } from './ipc'
 afterEach(() => vi.resetAllMocks())
 function handlers(): Map<string, (event: unknown, payload?: unknown) => Promise<unknown>> {
@@ -40,6 +40,15 @@ it('rejects malformed mutations and keeps exact password/content characters for 
   expect(mocks.service).toHaveBeenLastCalledWith({ keyB: password })
   await registered.get('privateBox:writeFile')!({ sender: { id: 1 } }, { relativePath: 'sample.putl', content: ' a\n\0b ', sessionId: 'fixture-session' })
   expect(mocks.service).toHaveBeenLastCalledWith('sample.putl', ' a\n\0b ')
+})
+it('creates passwords only through their own validated channels and returns the new session', async () => {
+  const registered = handlers(), event = { sender: { id: 1 } }
+  await expect(registered.get('privateBox:createPassword')!(event, { keyB: 42 })).rejects.toThrow('Invalid')
+  await expect(registered.get('privateBox:createDefaultPassword')!(event, { keyB: 'fixture' })).rejects.toThrow('Invalid')
+  expect(mocks.service).not.toHaveBeenCalled()
+  await expect(registered.get('privateBox:createPassword')!(event, { keyB: 'fixture password' })).resolves.toBe('fixture-session')
+  await expect(registered.get('privateBox:createDefaultPassword')!(event, 'fixture password')).resolves.toBe('fixture-session')
+  expect(mocks.bind).toHaveBeenCalledTimes(2)
 })
 it('refuses a stale session before dispatching a new mutation', async () => {
   mocks.session.mockImplementation(() => { throw new Error('SESSION_CHANGED') })

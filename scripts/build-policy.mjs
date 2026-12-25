@@ -1,5 +1,5 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 
 export async function requireProtectedBuild(projectDir, platform, arch, electron) {
   const output = join(projectDir, 'out')
@@ -19,9 +19,11 @@ export async function requireProtectedBuild(projectDir, platform, arch, electron
   const walk = async (directory) => {
     for (const file of await readdir(directory, { withFileTypes: true })) {
       const path = join(directory, file.name)
+      const name = relative(output, path).replace(/\\/g, '/')
       if (file.isSymbolicLink()) throw new Error('Production output must not contain symbolic links.')
+      if (/^(?:\.env(?:\..*)?|\.git|\.svn)$/i.test(file.name) || /\.(?:bak|orig|rej|old|p8|jks|keystore)$/i.test(file.name)) throw new Error('Production output contains source backups, environment secrets or signing material.')
       if (file.isDirectory()) await walk(path)
-      else if (directory === join(output, 'main') && /\.[cm]?js$/i.test(file.name) && !['index.cjs', 'bytecode-loader.cjs'].includes(file.name)) throw new Error('Production output contains source maps, source backups or an unprotected main bundle.')
+      else if (name.startsWith('main/') && /\.[cm]?js$/i.test(file.name) && !['main/index.cjs', 'main/bytecode-loader.cjs', 'main/helpers/color-picker.js', 'main/helpers/ocr-helper.js'].includes(name)) throw new Error('Production output contains source maps, source backups or an unprotected main bundle.')
       else if (/\.(?:map|[cm]?tsx?|jsx|pem|p12|pfx|key)$|^_.*\.c?js$/i.test(file.name)) throw new Error('Production output contains source maps, source backups or signing material.')
     }
   }

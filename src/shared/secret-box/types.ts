@@ -1,4 +1,4 @@
-import { PUTL_ENVELOPE_VERSION, VAULT_CONFIG_VERSION } from '@shared/core/constants'
+import { LEGACY_VAULT_CONFIG_VERSION, PUTL_ENVELOPE_VERSION, VAULT_CONFIG_VERSION } from '@shared/core/constants'
 import { CONTENT_KIND_IDS, type ContentKindId, getContentKind } from './content-kinds'
 
 export type VaultMode = 'device' | 'portable'
@@ -21,8 +21,15 @@ export interface VaultAuthConfig {
   hashB: string
 }
 
-export interface VaultConfig {
-  version: typeof VAULT_CONFIG_VERSION
+/** Random document keys, sealed by a key derived from both secrets. */
+export interface WrappedKeysConfig {
+  wrap: 'aes-256-gcm'
+  iv: string
+  /** 64 key bytes + GCM tag, base64 */
+  ct: string
+}
+
+interface VaultConfigBase {
   mode: VaultMode
   kdf: 'scrypt'
   kdfParams: {
@@ -33,9 +40,22 @@ export interface VaultConfig {
   }
   salt: string
   createdAt: string
-  /** Required for new vaults; migrated on first successful unlock for legacy */
+}
+
+/** Document keys derived directly from the secrets with a light scrypt. */
+export interface LegacyVaultConfig extends VaultConfigBase {
+  version: typeof LEGACY_VAULT_CONFIG_VERSION
+  /** Absent in the oldest boxes; added on their first successful unlock. */
   auth?: VaultAuthConfig
 }
+
+export interface StrongVaultConfig extends VaultConfigBase {
+  version: typeof VAULT_CONFIG_VERSION
+  /** Absent only until the first password is created. */
+  auth?: WrappedKeysConfig
+}
+
+export type VaultConfig = LegacyVaultConfig | StrongVaultConfig
 
 export interface PutlEnvelope {
   v: typeof PUTL_ENVELOPE_VERSION
@@ -80,6 +100,10 @@ export interface VaultListItem {
   metadataError?: string
   /** Validated metadata backup exists; it is not automatically restored. */
   metadataBackupPath?: string
+  /** Unused box: a password must be created explicitly before it can be opened. */
+  needsPassword?: boolean
+  /** Version 1 box: opens normally, but a stolen copy is easier to attack until upgraded. */
+  needsUpgrade?: boolean
 }
 
 export interface VaultStatus {

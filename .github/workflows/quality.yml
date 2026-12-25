@@ -44,6 +44,7 @@ jobs:
       - run: pnpm test:ui:i18n
       - run: node tests/quick-tools-ui.smoke.mjs
       - run: pnpm test:ui:release
+      - run: pnpm test:ui:secret-box
       - run: pnpm test:ui:charts
       - run: node tests/ux-review-ui.smoke.mjs
       - name: Native security smoke (Linux)

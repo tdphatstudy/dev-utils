@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto'
 import type { AccessInput, RecoverMetadataResult, VaultConfig } from '@shared/secret-box/types'
 import { VAULT_DIR, VAULT_CONFIG } from '@shared/secret-box/constants'
 import { parseMetadataBytes, readMetadataBytes, VaultMetadataError } from './metadata'
-import { deriveLayerKeysAsync, verifyKeyVerifiersAsync } from './async-kdf'
+import { openKeys } from './vault-keys'
 import { listDeviceKeyCandidates } from './device-secret'
 import { openDoc, parseEnvelope } from './crypto'
 import { atomicWriteFile } from './atomic-write'
@@ -93,24 +93,17 @@ export async function recoverMetadataAtRoot(root: string, input: AccessInput, ch
   let accepted: { keyA: Buffer; keyB: Buffer } | undefined
   let committed = false
   try {
-    for (const candidate of candidates) {
-      const keys = await deriveLayerKeysAsync(candidate, input.keyB, Buffer.from(config.salt, 'base64'))
-      let keep = false
-      try {
-        check()
-        if (config.auth && !(await verifyKeyVerifiersAsync(keys.keyA, keys.keyB, config.auth))) { check(); continue }
-        check()
-        let verified = true
-        for (const file of files) {
-          try { await proof(file, keys.keyA, keys.keyB, check) }
-          catch (e) {
-            check()
-            if (config.auth) throw new Error(`Keys match the backup, but “${relative(root, file.path)}” could not be verified (${e instanceof Error ? e.message : 'invalid file'}). Metadata was not changed.`)
-            verified = false; break
-          }
-        }
-        if (verified) { accepted = keys; keep = true; break }
-      } finally { if (!keep) { keys.keyA.fill(0); keys.keyB.fill(0) } }
+    const opened = await openKeys(config, candidates, input.keyB, async (keys) => {
+      for (const file of files) {
+        try { await proof(file, keys.keyA, keys.keyB, check) }
+        catch { check(); return false }
+      }
+      return true
+    }, check)
+    if (opened) accepted = { keyA: opened.keyA, keyB: opened.keyB }
+    if (accepted && config.auth) for (const file of files) {
+      try { await proof(file, accepted.keyA, accepted.keyB, check) }
+      catch (e) { check(); throw new Error(`Keys match the backup, but “${relative(root, file.path)}” could not be verified (${e instanceof Error ? e.message : 'invalid file'}). Metadata was not changed.`) }
     }
     if (!accepted) { await recordAuthFailure(root); check(); throw new Error('Wrong keys, incompatible backup or corrupted documents. Metadata was not changed.') }
     const again = await documents(root, check)

@@ -154,6 +154,7 @@ try {
     for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); assert.equal(await deletion().evaluate(element => element.contains(document.activeElement)), true) }
     await page.keyboard.press('Escape')
     await deletion().waitFor({ state: 'hidden' })
+    await page.waitForFunction(element => element === document.activeElement, await trigger.elementHandle())
     assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
     assert.equal(await editor().getByRole('textbox', { name: 'Note body', exact: true, includeHidden: true }).inputValue(), 'Unsaved editor draft')
     assert.deepEqual(await page.evaluate(() => window.__keepFixture.removes), [])

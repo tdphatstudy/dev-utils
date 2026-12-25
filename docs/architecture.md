@@ -1,5 +1,11 @@
 # DevFusion — bản đồ sản phẩm và code
 
+Editor/protection follow-up (2026-10-27): the shared CodeEditor retains stable
+configuration while diagnostic decorations update separately; native find/replace
+uses scoped app styling and translated labels. Output editors enforce CodeMirror
+read-only state. Packaging rejects nested unprotected main scripts and accidental
+environment/backup/signing artifacts. See [review and verification](protection-performance-ui-2026-10-27.md).
+
 Đối chiếu working tree ngày 2026-10-05, gồm cả code chưa commit. Đây là bản đồ
 hiện trạng; các yêu cầu an toàn ở `../AGENTS.md` là chuẩn cần đạt. Lỗi đã biết nằm
 trong [bản review](review-2026-10-04.md); thay đổi performance/security và giới hạn
@@ -22,7 +28,7 @@ history/draft/settings; lưu project là thao tác chọn file rõ ràng của n
 Chi tiết giới hạn, format và kiểm chứng
 nằm trong [Charts](charts-2026-10-09.md).
 
-Đích hiện tại là **desktop Windows/macOS/Linux**, với Electron **44.5.1** và
+Đích hiện tại là **desktop Windows/macOS/Linux**, với Electron **44.9.1** và
 macOS tối thiểu **13**. Electron không tự làm cho app
 này chạy trên iOS/Android; muốn thêm mobile cần một host và adapter khác.
 
@@ -188,7 +194,7 @@ runtime thuộc main; validate ở form giúp UX nhưng không thay thế trust 
 ```mermaid
 flowchart LR
   Locked[Chưa có access] --> Unlock[Device candidate hoặc key A + password B]
-  Unlock --> Verify[scrypt + verifier / chứng minh decrypt legacy]
+  Unlock --> Verify[v2: scrypt 2^17 mở khóa tài liệu / v1: scrypt 2^14 + verifier hoặc decrypt legacy]
   Verify --> Session[Ephemeral main session]
   Session --> Payload[DocPayload: name + type + encoding + content]
   Payload --> Crypto[Hai lớp AES-256-GCM]
@@ -271,6 +277,58 @@ and a validated `vault.json.bak` path when available; it does not automatically
 restore or assert that a backup's salt matches documents. Default initialization
 errors leave other registered portable boxes available.
 
+A box with neither key verifiers nor encrypted documents has no password yet.
+Status and `prepareDefaultBoxForSave` report it as `needsPassword`. Unlocking such
+a box fails with `PASSWORD_NOT_SET` and changes nothing. Only
+`privateBox:createPassword` and `privateBox:createDefaultPassword` set the first
+password; they refuse with `PASSWORD_ALREADY_SET` once verifiers or documents
+exist. Keep, Save to Box and Private Box ask for a confirmation. Main enforces the
+8-character minimum for new passwords and keys, including the setup wizard;
+existing boxes still open with shorter ones. A folder that cannot be scanned is
+not treated as unused.
+
+`metadata-backup.ts` copies the exact `vault.json` bytes to `vault.json.bak` after
+setup, first-password creation and each successful unlock that finds no backup. It
+replaces an existing backup only when that is the same box's older copy without
+verifiers. Damaged, unreadable or foreign backups are left untouched. A failed
+backup write is logged and retried on the next unlock instead of blocking access.
+The backup sits in the same folder, so it covers a damaged file, not a lost disk.
+
+### Vault metadata versions
+
+| | Version 1 (older boxes) | Version 2 (new boxes) |
+|---|---|---|
+| Document keys | Derived from each secret with scrypt 2^14 | Random 2 x 256-bit keys |
+| Secrets protect | The document files directly | `auth.ct`: the document keys, sealed with AES-256-GCM |
+| Cost per guess | One 2^14 scrypt per secret; the 2^17 verifier can be skipped | One 2^17 scrypt (128 MiB) per secret |
+
+In version 2 both stretched secrets feed one HKDF-SHA-256 wrapping key, so neither
+can be tested alone. Mode, salt and KDF parameters are authenticated data. The
+`.putl` envelope is unchanged. `vault-keys.ts` owns both derivations. Setup, a new
+default box and the first password of an unused version 1 box write version 2. Older
+app versions refuse version 2 as unsupported. A version 2 box without `auth` has no
+password; if it nevertheless contains documents it is reported as corrupt.
+
+Version 1 boxes open unchanged and are never converted silently. Status reports
+`needsUpgrade`; `privateBox:upgrade` and `privateBox:upgradeDefault` run only after
+the user ticks the option in Private Box or Keep. `upgrade.ts` works as follows:
+
+1. Verify the keys, scan every `.putl` outside `.privatebox`, and refuse links,
+   oversized files, other disks or too little free space.
+2. Write each re-encrypted file to `.privatebox/upgrade/<n>.new`, flush it, read it
+   back, decrypt it and compare the payload. Any unreadable document stops here.
+3. Rescan for outside changes, then write `vault.json.new` and `journal.json`.
+4. Rename `vault.json.new` over `vault.json`. This is the only commit point.
+5. Move each original to `<n>.old` and the new file into place, hash every final
+   file, refresh `vault.json.bak`, mark the journal finished, then delete originals.
+
+Until step 4 the box is untouched and cancelling is possible; leftovers are removed
+at the next sign-in. After step 4 any sign-in finishes the switch from the journal,
+without keys. If it cannot, access fails with `UPGRADE_PENDING` and all copies stay.
+Tests crash the upgrade at every rename. They do not simulate a disk losing flushed
+data, and Windows cannot flush directory entries. Deleted originals are not securely
+erased, and copies made before the upgrade keep version 1 protection.
+
 Explicit recovery uses the trusted `privateBox:recoverMetadata` bridge and the
 selected registry box, only for missing/corrupt current metadata. Unsupported or
 unreadable metadata is refused. Original keys must verify the fixed validated
@@ -285,8 +343,7 @@ Recovery derives/verifies keys with asynchronous scrypt, checks the session
 revision across IO and before commit, and transfers accepted keys to the session.
 The login UI requires an explicit recovery choice and exposes Cancel through
 clearAccess; it checks cancellation after the current async operation completes.
-Setup/unlock also use asynchronous scrypt with the same salts, domains and KDF
-parameters. Rejected or cancelled key buffers are zeroed in finally; accepted
+Setup/unlock also use asynchronous scrypt with the parameters of the box's version. Rejected or cancelled key buffers are zeroed in finally; accepted
 buffers transfer to the main session. Authentication IPC refuses overlapping
 setup/unlock/recovery jobs. Auth-rate operations are queued per vault and publish
 state atomically; corrupt or unreadable state fails closed instead of resetting
@@ -1094,8 +1151,31 @@ the context bridge; repeated cancellation cannot expose an Electron emitter.
 
 The pinned toolchain uses electron-builder 26 and electron-vite 5 with main bytecode
 enabled through `build.bytecode`. Dependency audit is a release gate for runtime
-and build dependencies. Two exact, hash-verified pnpm patches bound recursion in
-`braces@3.0.3` and formatting allocation in `sprintf-js@1.1.3`; the exceptions expire
-on 2026-11-09 and require an upstream review. Unknown advisories, changed versions,
-missing installed patches and incomplete audit responses fail the gate. Patch files
-use LF consistently across platforms. See [fix verification](release-fixes-2026-10-09.md).
+and build dependencies: every advisory and any incomplete audit response fails it,
+with no exception list. The former local patches for `braces` and `sprintf-js` were
+removed on 2026-12-16 after GitHub withdrew both advisories. Pinned pnpm overrides
+hold fixed versions of transitive build tools. `tar` 8 needs Node 22, so installing
+and packaging require Node 22.12 or later. Squirrel.Windows support is excluded
+because Windows releases use NSIS. The [October fix record](release-fixes-2026-10-09.md)
+describes the earlier state.
+
+## Keep session preparation and Secret Box panels (2026-10-09)
+
+`prepareDefaultBoxForSave` reads Default Secret Box metadata and session status
+without selecting a box or clearing an existing session. Revision checks after
+awaited registry/metadata reads reject a result invalidated by lock or explicit
+box selection. `accessDefaultBox` still performs explicit selection and unlock;
+`createDefaultBoxPassword` does the same for a box without a password.
+Keep defers bootstrap past React development StrictMode's effect probe and
+discards results from an obsolete view. Cleanup clears a received Keep session
+or authentication that already started; an unfinished registry lookup alone
+does not own a session.
+
+The Secret Box file browser and document editor occupy the same content panel.
+Opening a file hides the browser, and Back to files uses the existing unsaved
+change guard before restoring file focus. Text and JSON panes fill the editor;
+JSON split view adapts to the panel's width. Folder/file glyphs are local SVGs
+with theme and forced-color styles. Interface labels use the bundled catalog;
+document names, paths and content retain their original values. Storage formats,
+IPC channel names and encrypted/plaintext export behavior are unchanged.
+See [verification notes](keep-secret-box-ui-2026-10-09.md).

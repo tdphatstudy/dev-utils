@@ -1,8 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
-import { verifyDependencyPatches } from './dependency-patches.mjs'
 
-export function checkDependencyAudit(value, verifiedPatches = []) {
+export function checkDependencyAudit(value) {
   const record = item => item && typeof item === 'object' && !Array.isArray(item)
   const severities = ['info', 'low', 'moderate', 'high', 'critical']
   const counts = value?.metadata?.vulnerabilities
@@ -14,12 +13,7 @@ export function checkDependencyAudit(value, verifiedPatches = []) {
     observed[advisory.severity] += 1
   }
   if (severities.some(severity => counts[severity] !== observed[severity])) throw new Error('Dependency audit returned inconsistent vulnerability counts.')
-  const failures = advisories.flatMap(advisory => {
-    const patched = verifiedPatches.find(patch => patch.name === advisory.module_name && patch.advisory === advisory.github_advisory_id)
-    if (patched && Array.isArray(advisory.findings) && advisory.findings.length && advisory.findings.every(finding => finding.version === patched.version && Array.isArray(finding.paths) && finding.paths.length)) return []
-    return [`${advisory.severity}: ${advisory.module_name.slice(0, 100)} — ${String(advisory.github_advisory_id || advisory.id || 'unknown').slice(0, 100)}`]
-  })
-  return failures
+  return advisories.map(advisory => `${advisory.severity}: ${advisory.module_name.slice(0, 100)} — ${String(advisory.github_advisory_id || advisory.id || 'unknown').slice(0, 100)}`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -31,12 +25,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       if (size > 4 * 1024 * 1024) throw new Error('Dependency audit report exceeds its size limit.')
       chunks.push(chunk)
     }
-    const verifiedPatches = verifyDependencyPatches(process.cwd())
-    const failures = checkDependencyAudit(JSON.parse(Buffer.concat(chunks).toString('utf8')), verifiedPatches)
+    const failures = checkDependencyAudit(JSON.parse(Buffer.concat(chunks).toString('utf8')))
     if (failures.length) {
       console.error(failures.join('\n'))
       process.exitCode = 1
-    } else console.log(`Dependency audit passed with ${verifiedPatches.length} verified local patches; no unmitigated runtime or build advisories.`)
+    } else console.log('Dependency audit passed; no runtime or build advisories.')
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'Dependency audit failed.')
     process.exitCode = 1
